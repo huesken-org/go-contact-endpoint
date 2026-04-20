@@ -1,0 +1,271 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+)
+
+// MockMailSender is a mock implementation of sendmail.MailSender
+type MockMailSender struct {
+	mock.Mock
+}
+
+func (m *MockMailSender) SendMail(host string, port string, username string, password string, from string, to string, subject string, msg string) error {
+	args := m.Called(host, port, username, password, from, to, subject, msg)
+	return args.Error(0)
+}
+
+func createTestConfig() *config.Config {
+	return &config.Config{
+		Bind:        ":8080",
+		CorsOrigins: []config.EnvVar{"http://example.com"},
+		Endpoints: []config.EndpointConfig{
+			{
+				Host:            "example.com",
+				Path:            "/contact",
+				ToEmail:         "admin@example.com",
+				Subject:         "Contact Form",
+				FromEmail:       "noreply@example.com",
+				SMTPHost:        "smtp.example.com",
+				SMTPPort:        "587",
+				SMTPUser:        "user",
+				SMTPPassword:    "password",
+				SuccessRedirect: "http://example.com/success",
+				ErrorRedirect:   "http://example.com/error",
+			},
+		},
+	}
+}
+
+func TestPostToValidEndpointSuccess(t *testing.T) {
+	// setup
+	cfg := createTestConfig()
+	mockSender := new(MockMailSender)
+	mockSender.On("SendMail",
+		"smtp.example.com",
+		"587",
+		"user",
+		"password",
+		"noreply@example.com",
+		"admin@example.com",
+		"New Contact Form Message",
+		mock.AnythingOfType("string"),
+	).Return(nil)
+
+	form := url.Values{}
+	form.Add("name", "John Doe")
+	form.Add("message", "Hello World")
+
+	req := httptest.NewRequest("POST", "/contact", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+
+	// act
+	httpHandler(cfg, mockSender, w, req)
+
+	// test
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "http://example.com/success", w.Header().Get("Location"))
+	mockSender.AssertExpectations(t)
+}
+
+func TestPostToValidEndpointMailError(t *testing.T) {
+	// setup
+	cfg := createTestConfig()
+	mockSender := new(MockMailSender)
+	mockSender.On("SendMail",
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+		mock.Anything,
+	).Return(errors.New("smtp error"))
+
+	form := url.Values{}
+	form.Add("name", "John Doe")
+
+	req := httptest.NewRequest("POST", "/contact", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+
+	// act
+	httpHandler(cfg, mockSender, w, req)
+
+	// test
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "http://example.com/error", w.Header().Get("Location"))
+	mockSender.AssertExpectations(t)
+}
+
+func TestPostToInvalidEndpointNotFound(t *testing.T) {
+	// setup
+	cfg := createTestConfig()
+	mockSender := new(MockMailSender)
+
+	req := httptest.NewRequest("POST", "/nonexistent", nil)
+	w := httptest.NewRecorder()
+
+	// act
+	httpHandler(cfg, mockSender, w, req)
+
+	// test
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "not found")
+	mockSender.AssertNotCalled(t, "SendMail")
+}
+
+func TestGetRequestNotFound(t *testing.T) {
+	// setup
+	cfg := createTestConfig()
+	mockSender := new(MockMailSender)
+
+	req := httptest.NewRequest("GET", "/contact", nil)
+	w := httptest.NewRecorder()
+
+	// act
+	httpHandler(cfg, mockSender, w, req)
+
+	// test
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "not found")
+	mockSender.AssertNotCalled(t, "SendMail")
+}
+
+func TestMultipleEndpoints(t *testing.T) {
+	// setup
+	cfg := &config.Config{
+		Endpoints: []config.EndpointConfig{
+			{
+				Path:            "/contact1",
+				ToEmail:         "admin1@example.com",
+				FromEmail:       "noreply@example.com",
+				SMTPHost:        "smtp.example.com",
+				SMTPPort:        "587",
+				SMTPUser:        "user",
+				SMTPPassword:    "password",
+				SuccessRedirect: "http://example.com/success1",
+				ErrorRedirect:   "http://example.com/error1",
+			},
+			{
+				Path:            "/contact2",
+				ToEmail:         "admin2@example.com",
+				FromEmail:       "noreply@example.com",
+				SMTPHost:        "smtp.example.com",
+				SMTPPort:        "587",
+				SMTPUser:        "user",
+				SMTPPassword:    "password",
+				SuccessRedirect: "http://example.com/success2",
+				ErrorRedirect:   "http://example.com/error2",
+			},
+		},
+	}
+
+	mockSender := new(MockMailSender)
+	mockSender.On("SendMail",
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+		mock.Anything, "admin2@example.com", mock.Anything, mock.Anything,
+	).Return(nil)
+
+	form := url.Values{}
+	form.Add("name", "Jane Doe")
+
+	req := httptest.NewRequest("POST", "/contact2", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+
+	// act
+	httpHandler(cfg, mockSender, w, req)
+
+	// test
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "http://example.com/success2", w.Header().Get("Location"))
+	mockSender.AssertExpectations(t)
+}
+
+func TestFormatsMessageCorrectly(t *testing.T) {
+	// setup
+	endpoint := &config.EndpointConfig{
+		Host:         "example.com",
+		Path:         "/contact",
+		ToEmail:      "admin@example.com",
+		FromEmail:    "noreply@example.com",
+		SMTPHost:     "smtp.example.com",
+		SMTPPort:     "587",
+		SMTPUser:     "user",
+		SMTPPassword: "password",
+	}
+
+	mockSender := new(MockMailSender)
+	var capturedMsg string
+	mockSender.On("SendMail",
+		"smtp.example.com",
+		"587",
+		"user",
+		"password",
+		"noreply@example.com",
+		"admin@example.com",
+		"New Contact Form Message",
+		mock.AnythingOfType("string"),
+	).Run(func(args mock.Arguments) {
+		capturedMsg = args.Get(7).(string)
+	}).Return(nil)
+
+	form := url.Values{}
+	form.Add("name", "John Doe")
+	form.Add("email", "john@example.com")
+
+	req := httptest.NewRequest("POST", "/contact", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	// act
+	err := sendMail(endpoint, mockSender, req)
+
+	// test
+	assert.NoError(t, err)
+	assert.Contains(t, capturedMsg, "example.com")
+	assert.Contains(t, capturedMsg, "/contact")
+	assert.Contains(t, capturedMsg, "name:")
+	assert.Contains(t, capturedMsg, "John Doe")
+	assert.Contains(t, capturedMsg, "email:")
+	assert.Contains(t, capturedMsg, "john@example.com")
+	mockSender.AssertExpectations(t)
+}
+
+func TestSendMailInvalidFormData(t *testing.T) {
+	// setup
+	endpoint := &config.EndpointConfig{
+		Host:         "example.com",
+		Path:         "/contact",
+		ToEmail:      "admin@example.com",
+		FromEmail:    "noreply@example.com",
+		SMTPHost:     "smtp.example.com",
+		SMTPPort:     "587",
+		SMTPUser:     "user",
+		SMTPPassword: "password",
+	}
+
+	mockSender := new(MockMailSender)
+
+	// Create a request with invalid form data (wrong content-type for the body)
+	req := httptest.NewRequest("POST", "/contact", strings.NewReader("%invalid"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	// act
+	err := sendMail(endpoint, mockSender, req)
+
+	// test
+	// Form parsing should fail with invalid percent-encoded data
+	assert.Error(t, err)
+	mockSender.AssertNotCalled(t, "SendMail")
+}

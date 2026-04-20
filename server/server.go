@@ -1,0 +1,111 @@
+// Package server implements the http server for the endpoints.
+package server
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
+	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
+	"github.com/rs/cors"
+)
+
+// StartAndListenForever starts the HTTP server and listens forever (does not return unless a fatal error occurs).
+//
+// It serves the endpoints defined in `config` and in case of a POST request
+// to one of the endpoints, it sends a mail using `mailSender`.
+func StartAndListenForever(config *config.Config, mailSender sendmail.MailSender) {
+	// enable cors
+	corsOrigins := []string{}
+	for _, o := range config.CorsOrigins {
+		corsOrigins = append(corsOrigins, string(o))
+	}
+	c := cors.New(cors.Options{
+		AllowedOrigins:   corsOrigins,
+		AllowedMethods:   []string{"POST"},
+		AllowCredentials: false,
+	})
+
+	// HTTP server
+	addr := string(config.Bind)
+	if addr == "" {
+		addr = ":8080"
+	}
+	server := &http.Server{
+		Addr:           addr,
+		Handler:        c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { httpHandler(config, mailSender, w, r) })),
+		ReadTimeout:    10 * time.Second,
+		WriteTimeout:   10 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+
+	log.Fatal(server.ListenAndServe())
+}
+
+// Handles an HTTP request.
+//
+// It checks if the request is going to one of the endpoints defined in `config`
+// and serves it using `w` and `r`.
+//
+// If the request results in a contact message, it is send using `mailSender`.
+func httpHandler(config *config.Config, mailSender sendmail.MailSender, w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case "POST":
+		// Is it one of our endpoints?
+		for _, endpoint := range config.Endpoints {
+			if (r.URL.Host == string(endpoint.Host) || r.URL.Host == "") && (r.URL.Path == "" || r.URL.Path == string(endpoint.Path)) {
+				err := sendMail(&endpoint, mailSender, r)
+				if err != nil {
+					http.Redirect(w, r, string(endpoint.ErrorRedirect), http.StatusSeeOther)
+				} else {
+					http.Redirect(w, r, string(endpoint.SuccessRedirect), http.StatusSeeOther)
+				}
+				return
+			}
+		}
+		// no endpoint found
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"message": "not found"}`))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"message": "not found"}`))
+	}
+}
+
+// Does the actual formatting and sending of the mail.
+//
+// It uses the information from the `endpoint` config and sends the mail using `mailSender`.
+func sendMail(endpoint *config.EndpointConfig, mailSender sendmail.MailSender, r *http.Request) error {
+	err := r.ParseForm()
+	if err != nil {
+		return err
+	}
+
+	msg := fmt.Sprintf(`Hi,
+
+	you got a new message! It was send to the host "%s" and path "%s".
+
+	`, endpoint.Host, endpoint.Path)
+
+	for key, value := range r.Form {
+		msg = fmt.Sprintf("%s\n%s: %s\n", msg, key, value)
+	}
+
+	// send the mail
+	err = mailSender.SendMail(
+		string(endpoint.SMTPHost),
+		string(endpoint.SMTPPort),
+		string(endpoint.SMTPUser),
+		string(endpoint.SMTPPassword),
+		string(endpoint.FromEmail),
+		string(endpoint.ToEmail),
+		"New Contact Form Message",
+		msg)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
