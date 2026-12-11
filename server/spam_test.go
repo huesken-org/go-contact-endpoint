@@ -55,9 +55,10 @@ func TestSpamReactions(t *testing.T) {
 		mailTo   string // empty if no mail should be sent
 	}{
 		{"discard", config.SpamReaction{Action: "discard"}, success, ""},
-		{"redirect", config.SpamReaction{Action: "redirect", Redirect: "http://example.com/spam"}, "http://example.com/spam", ""},
+		{"discard with redirect", config.SpamReaction{Action: "discard", Redirect: "http://example.com/spam"}, "http://example.com/spam", ""},
 		{"send", config.SpamReaction{Action: "send"}, success, "admin@example.com"},
-		{"send elsewhere", config.SpamReaction{Action: "send", ToEmail: "spam@example.com"}, success, "spam@example.com"},
+		{"send elsewhere", config.SpamReaction{Action: "send", ActionConfig: config.ActionConfig{ToEmail: "spam@example.com", Subject: "Contact Form"}}, success, "spam@example.com"},
+		{"send with redirect", config.SpamReaction{Action: "send", Redirect: "http://example.com/spam"}, "http://example.com/spam", "admin@example.com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,7 +105,7 @@ func TestOriginCheck(t *testing.T) {
 
 func TestIPLimit(t *testing.T) {
 	h, sender := newSpamTestHandler(&config.SpamConfig{
-		IPLimit: &config.LimitConfig{Max: 2, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "redirect", Redirect: "/busy"}}},
+		IPLimit: &config.LimitConfig{Max: 2, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "discard", Redirect: "/busy"}}},
 	})
 
 	assert.Equal(t, success, post(h, "n=1", goodOrigin, "192.0.2.1:1"))
@@ -118,7 +119,7 @@ func TestTotalLimitCountsOnlySentMails(t *testing.T) {
 	h, sender := newSpamTestHandler(&config.SpamConfig{
 		Honeypot:   &config.HoneypotConfig{Field: "discarded", SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "discard"}}},
 		Origin:     &config.OriginConfig{Enabled: true, SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "send"}}},
-		TotalLimit: &config.LimitConfig{Max: 2, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "redirect", Redirect: "/busy"}}},
+		TotalLimit: &config.LimitConfig{Max: 2, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "discard", Redirect: "/busy"}}},
 	})
 
 	assert.Equal(t, success, post(h, "discarded=x", goodOrigin, "192.0.2.1:1"))
@@ -132,7 +133,7 @@ func TestTotalLimitCountsOnlySentMails(t *testing.T) {
 func TestBlockingCheckWinsOverSend(t *testing.T) {
 	h, sender := newSpamTestHandler(&config.SpamConfig{
 		Honeypot: &config.HoneypotConfig{Field: "website", SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "send"}}},
-		IPLimit:  &config.LimitConfig{Max: 1, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "redirect", Redirect: "/busy"}}},
+		IPLimit:  &config.LimitConfig{Max: 1, Per: config.Duration(time.Hour), SpamCheck: config.SpamCheck{Reaction: &config.SpamReaction{Action: "discard", Redirect: "/busy"}}},
 	})
 
 	assert.Equal(t, success, post(h, "website=x", goodOrigin, "192.0.2.1:1"))

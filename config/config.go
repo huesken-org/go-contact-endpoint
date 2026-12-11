@@ -16,15 +16,10 @@ import (
 type EndpointConfig struct {
 	Host            EnvVar `yaml:"host"`
 	Path            EnvVar `yaml:"path"`
-	ToEmail         EnvVar `yaml:"to_email"`
-	Subject         EnvVar `yaml:"subject"`
-	FromEmail       EnvVar `yaml:"from_email"`
-	SMTPHost        EnvVar `yaml:"smtp_host"`
-	SMTPPort        EnvVar `yaml:"smtp_port"`
-	SMTPUser        EnvVar `yaml:"smtp_user"`
-	SMTPPassword    EnvVar `yaml:"smtp_password"`
 	SuccessRedirect EnvVar `yaml:"success_redirect"`
 	ErrorRedirect   EnvVar `yaml:"error_redirect"`
+	// ActionConfig is what to do with a submission.
+	ActionConfig `yaml:",inline"`
 	// Spam is the spam protection, nil if disabled.
 	Spam *SpamConfig `yaml:"spam"`
 }
@@ -54,14 +49,25 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, err
 	}
 
-	for i, endpoint := range config.Endpoints {
-		if endpoint.Spam == nil {
-			continue
-		}
-		if err := endpoint.Spam.prepare(config.CorsOrigins); err != nil {
-			return nil, fmt.Errorf("endpoint %d (host %q, path %q): spam: %w", i+1, endpoint.Host, endpoint.Path, err)
+	for i := range config.Endpoints {
+		endpoint := &config.Endpoints[i]
+		if err := endpoint.prepare(config.CorsOrigins); err != nil {
+			return nil, fmt.Errorf("endpoint %d (host %q, path %q): %w", i+1, endpoint.Host, endpoint.Path, err)
 		}
 	}
 
 	return &config, nil
+}
+
+// prepare validates the config and sets defaults.
+func (e *EndpointConfig) prepare(corsOrigins []EnvVar) error {
+	if err := e.ActionConfig.prepare(); err != nil {
+		return err
+	}
+	if e.Spam != nil {
+		if err := e.Spam.prepare(corsOrigins, &e.ActionConfig); err != nil {
+			return fmt.Errorf("spam: %w", err)
+		}
+	}
+	return nil
 }

@@ -4,7 +4,7 @@ A lightweight Go service that provides a contact-form backend for static website
 
 ## How it works
 
-The service listens for `POST` requests. When a form is submitted to a configured endpoint, it formats the form fields into an email and sends it via SMTP. On success or failure it redirects the browser to a URL you specify — so your HTML form just needs a plain `action="https://your-contact-endpoint/..."`.
+The service listens for `POST` requests. When a form is submitted to a configured endpoint, it formats the form fields into an email and sends it via SMTP. Alternatively, it can run a script or call another HTTP endpoint. On success or failure it redirects the browser to a URL you specify — so your HTML form just needs a plain `action="https://your-contact-endpoint/..."`.
 
 ## Configuration
 
@@ -33,6 +33,59 @@ endpoints:
 Multiple endpoints are supported, so one instance can serve several sites or forms. A request is matched by its `Host` header and path; leave out `host` to accept any host.
 
 If the service runs behind a reverse proxy, the proxy must pass on the original `Host` header (for nginx: `proxy_set_header Host $host;`). Otherwise requests will not match and return a 404.
+
+## Actions
+
+By default, an endpoint sends an email. To do something else, replace the email settings (`to_email`, `from_email`, `subject` and `smtp_*`) of the endpoint with one of the following. The same actions can be used [for spam](#reactions).
+
+### Run a script
+
+```yaml
+endpoints:
+  - host: "your-contact-endpoint.com"
+    path: "/contact"
+    script:
+      command: ["/usr/local/bin/handle-message", "--verbose"]
+      timeout: 10s # optional, this is the default
+    success_redirect: "https://your-static-site.com/thank-you"
+    error_redirect: "https://your-static-site.com/error"
+```
+
+The script gets the message as JSON on stdin. It has failed if its exit code is not 0 or if it exceeds the timeout, in which case it is killed. Its output becomes part of the output of the service, and it inherits the environment variables of the service.
+
+The command is not run by a shell. The message is untrusted input, so be careful not to let a shell interpret it in your script either.
+
+### Call another endpoint
+
+```yaml
+endpoints:
+  - host: "your-contact-endpoint.com"
+    path: "/contact"
+    webhook:
+      url: !env WEBHOOK_URL
+      headers: # optional
+        Authorization: !env WEBHOOK_AUTHORIZATION
+      timeout: 10s # optional, this is the default
+    success_redirect: "https://your-static-site.com/thank-you"
+    error_redirect: "https://your-static-site.com/error"
+```
+
+The message is sent as JSON in a `POST` request. Every response status other than 2xx is a failure, including redirects.
+
+### JSON format
+
+```json
+{
+  "host": "your-contact-endpoint.com",
+  "path": "/contact",
+  "fields": {"name": ["John Doe"], "topic": ["sales", "support"]},
+  "files": {"attachment": ["cv.pdf"]},
+  "spam": false,
+  "spam_reason": ""
+}
+```
+
+Fields are always lists, because a form can contain the same field several times. `files` only contains the names of uploaded files. `spam` can only be `true` if you use the `send` reaction of the [spam protection](#spam-protection).
 
 ## Usage
 
@@ -83,28 +136,54 @@ endpoints:
         max: 5
         per: 1h
         reaction:
-          action: redirect
+          action: discard
           redirect: "https://your-static-site.com/too-many-messages"
-      # More than 50 mails per day for the whole endpoint
+      # More than 50 messages per day for the whole endpoint
       total_limit:
         max: 50
         per: 24h
         reaction:
-          action: redirect
+          action: discard
           redirect: "https://your-static-site.com/too-many-messages"
 ```
 
 ### Reactions
 
-| `action`   | Mail is sent                                                                     | Visitor is redirected to |
-|------------|----------------------------------------------------------------------------------|--------------------------|
-| `discard`  | no                                                                               | `success_redirect`       |
-| `redirect` | no                                                                               | `redirect`               |
-| `send`     | yes, with `[SPAM]` in the subject, to `to_email` (default: the endpoint's `to_email`) | `success_redirect`       |
+A reaction consists of two independent settings:
 
-If several checks detect spam, the first one that prevents the mail (`discard` or `redirect`) decides. `send` only applies if none of them does.
+- **`action`** is what happens with the message: `discard` drops it, `send` processes it marked as spam.
+- **`redirect`** is where the visitor is redirected to. It is optional, the default is the `success_redirect` of the endpoint, so that the sender does not notice anything.
 
-All detected spam is logged with its reason and the IP of the sender, but without the message. Real visitors can hit the limits too. With `discard` they would believe that their message has been sent, so prefer `redirect` there.
+If processing the message fails, the visitor is redirected to the `error_redirect` of the endpoint, as for any other message.
+
+`send` uses the [action](#actions) of the endpoint by default. To handle spam differently, give the reaction its own action:
+
+```yaml
+# Another email address. All email settings are possible, missing ones are taken from the endpoint
+# (with a different smtp_host, its port, user and password are not).
+reaction:
+  action: send
+  to_email: "spam@your-static-site.com"
+
+# A script
+reaction:
+  action: send
+  script:
+    command: ["/usr/local/bin/handle-spam"]
+
+# Another endpoint
+reaction:
+  action: send
+  webhook:
+    url: !env SPAM_WEBHOOK_URL
+  redirect: "https://your-static-site.com/spam" # can be combined with every action
+```
+
+Emails get `[SPAM]` in front of their subject. Scripts and webhooks get `"spam": true` and the `spam_reason`.
+
+If several checks detect spam, the first one with the action `discard` decides. `send` only applies if none of them does.
+
+All detected spam is logged with its reason and the IP of the sender, but without the message. Real visitors can hit the limits too. With `discard` they would believe that their message has been sent, so set a `redirect` there.
 
 ### Notes on the checks
 
@@ -117,7 +196,7 @@ All detected spam is logged with its reason and the IP of the sender, but withou
   ```
 - **`origin`** also catches real visitors if your site sets `Referrer-Policy: no-referrer`.
 - **`ip_limit`** treats a whole IPv6 /64 network as one IP.
-- **`total_limit`** includes mails sent by the `send` action, and can not use that action itself.
+- **`total_limit`** includes messages processed by the `send` action, and can not use that action itself.
 - The limits are kept in memory, so they are reset by a restart and not shared between instances.
 
 ### Reverse proxy

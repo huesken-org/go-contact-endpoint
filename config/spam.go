@@ -7,11 +7,10 @@ import (
 
 // Possible values for SpamReaction.Action.
 const (
-	// SpamActionDiscard sends no mail, but pretends success to the sender.
+	// SpamActionDiscard does not process the message.
 	SpamActionDiscard = "discard"
-	// SpamActionRedirect sends no mail and redirects to SpamReaction.Redirect.
-	SpamActionRedirect = "redirect"
-	// SpamActionSend sends the mail marked as spam, to SpamReaction.ToEmail if set.
+	// SpamActionSend processes the message marked as spam, using the ActionConfig
+	// of the reaction if set, and the one of the endpoint otherwise.
 	SpamActionSend = "send"
 )
 
@@ -30,9 +29,11 @@ type SpamConfig struct {
 
 // SpamReaction configures what happens with a submission that is considered spam.
 type SpamReaction struct {
-	Action   EnvVar `yaml:"action"`
+	Action EnvVar `yaml:"action"`
+	// Redirect is where the sender is redirected to, the success redirect of the endpoint if empty.
 	Redirect EnvVar `yaml:"redirect"`
-	ToEmail  EnvVar `yaml:"to_email"`
+	// ActionConfig is only used by SpamActionSend. Missing email settings are taken from the endpoint.
+	ActionConfig `yaml:",inline"`
 }
 
 // SpamCheck holds the settings common to all checks, and must be embedded in their configs.
@@ -110,7 +111,7 @@ func (s *SpamConfig) checks() map[string]spamCheck {
 }
 
 // prepare validates the config and sets the default reaction for all checks without their own.
-func (s *SpamConfig) prepare(corsOrigins []EnvVar) error {
+func (s *SpamConfig) prepare(corsOrigins []EnvVar, endpointAction *ActionConfig) error {
 	for name, check := range s.checks() {
 		if err := check.validate(corsOrigins); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
@@ -119,7 +120,7 @@ func (s *SpamConfig) prepare(corsOrigins []EnvVar) error {
 		if common.Reaction == nil {
 			common.Reaction = s.Reaction
 		}
-		if err := common.Reaction.validate(); err != nil {
+		if err := common.Reaction.prepare(endpointAction); err != nil {
 			return fmt.Errorf("%s: reaction: %w", name, err)
 		}
 	}
@@ -129,19 +130,24 @@ func (s *SpamConfig) prepare(corsOrigins []EnvVar) error {
 	return nil
 }
 
-func (r *SpamReaction) validate() error {
+// prepare validates the reaction and completes its email settings with the ones of the endpoint.
+func (r *SpamReaction) prepare(endpointAction *ActionConfig) error {
 	if r == nil {
 		return errors.New("missing, set it for the check or for all checks")
 	}
 	switch r.Action {
-	case SpamActionDiscard, SpamActionSend:
-		return nil
-	case SpamActionRedirect:
-		if r.Redirect == "" {
-			return errors.New(`action "redirect" needs a redirect url`)
+	case SpamActionDiscard:
+		if !r.ActionConfig.IsZero() {
+			return errors.New(`email settings, script and webhook need action "send"`)
 		}
 		return nil
+	case SpamActionSend:
+		if r.ActionConfig.IsZero() {
+			return nil
+		}
+		r.ActionConfig.inheritEmail(endpointAction)
+		return r.ActionConfig.prepare()
 	default:
-		return fmt.Errorf("unknown action %q, must be discard, redirect or send", r.Action)
+		return fmt.Errorf("unknown action %q, must be discard or send (both can be combined with redirect)", r.Action)
 	}
 }

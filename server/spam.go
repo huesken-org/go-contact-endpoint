@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
+	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
 	"github.com/rs/cors"
 )
 
@@ -22,8 +23,23 @@ type spamCheck func(s submission) string
 
 // spamVerdict says why a submission is considered spam and what to do about it.
 type spamVerdict struct {
-	reason   string
+	reason string
+	configuredReaction
+}
+
+// configuredReaction is the reaction of a check.
+type configuredReaction struct {
 	reaction *config.SpamReaction
+	// action to run for the "send" action, nil to use the one of the endpoint.
+	action action
+}
+
+func newReaction(cfg *config.SpamReaction, mailSender sendmail.MailSender) configuredReaction {
+	r := configuredReaction{reaction: cfg}
+	if cfg.Action == config.SpamActionSend && !cfg.ActionConfig.IsZero() {
+		r.action = newAction(&cfg.ActionConfig, mailSender)
+	}
+	return r
 }
 
 // spamFilter applies the configured spam checks of a single endpoint.
@@ -34,34 +50,34 @@ type spamFilter struct {
 }
 
 type configuredCheck struct {
-	check    spamCheck
-	reaction *config.SpamReaction
+	check spamCheck
+	configuredReaction
 }
 
 // newSpamFilter sets up all checks enabled in `cfg`, which may be nil.
-func newSpamFilter(cfg *config.SpamConfig, c *cors.Cors) *spamFilter {
+func newSpamFilter(cfg *config.SpamConfig, c *cors.Cors, mailSender sendmail.MailSender) *spamFilter {
 	f := &spamFilter{}
 	if cfg == nil {
 		return f
 	}
 	if h := cfg.Honeypot; h != nil {
-		f.checks = append(f.checks, configuredCheck{honeypotCheck(string(h.Field)), h.Reaction})
+		f.checks = append(f.checks, configuredCheck{honeypotCheck(string(h.Field)), newReaction(h.Reaction, mailSender)})
 	}
 	if o := cfg.Origin; o != nil && bool(o.Enabled) {
-		f.checks = append(f.checks, configuredCheck{originCheck(c), o.Reaction})
+		f.checks = append(f.checks, configuredCheck{originCheck(c), newReaction(o.Reaction, mailSender)})
 	}
 	if l := cfg.IPLimit; l != nil {
-		f.checks = append(f.checks, configuredCheck{ipLimitCheck(l), l.Reaction})
+		f.checks = append(f.checks, configuredCheck{ipLimitCheck(l), newReaction(l.Reaction, mailSender)})
 	}
 	if l := cfg.TotalLimit; l != nil {
-		f.totalLimit = &configuredCheck{totalLimitCheck(l), l.Reaction}
+		f.totalLimit = &configuredCheck{totalLimitCheck(l), newReaction(l.Reaction, mailSender)}
 	}
 	return f
 }
 
 // check returns nil if the submission is not spam.
 //
-// The first check that prevents the mail decides. The "send" action does not prevent it,
+// The first check that blocks the message decides. The "send" action does not block it,
 // so it only applies if none of the other checks does.
 func (f *spamFilter) check(s submission) *spamVerdict {
 	var verdict *spamVerdict
@@ -71,17 +87,17 @@ func (f *spamFilter) check(s submission) *spamVerdict {
 			continue
 		}
 		if c.reaction.Action != config.SpamActionSend {
-			return &spamVerdict{reason, c.reaction}
+			return &spamVerdict{reason, c.configuredReaction}
 		}
 		if verdict == nil {
-			verdict = &spamVerdict{reason, c.reaction}
+			verdict = &spamVerdict{reason, c.configuredReaction}
 		}
 	}
 
-	// Only reached if a mail would be sent, so the limit counts exactly those (including mails marked as spam).
+	// Only reached if the message is not blocked, so the limit counts exactly those (including ones marked as spam).
 	if f.totalLimit != nil {
 		if reason := f.totalLimit.check(s); reason != "" {
-			return &spamVerdict{reason, f.totalLimit.reaction}
+			return &spamVerdict{reason, f.totalLimit.configuredReaction}
 		}
 	}
 	return verdict

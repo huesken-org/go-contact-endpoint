@@ -32,15 +32,17 @@ func createTestConfig() *config.Config {
 		CorsOrigins: []config.EnvVar{"http://example.com"},
 		Endpoints: []config.EndpointConfig{
 			{
-				Host:            "example.com",
-				Path:            "/contact",
-				ToEmail:         "admin@example.com",
-				Subject:         "Contact Form",
-				FromEmail:       "noreply@example.com",
-				SMTPHost:        "smtp.example.com",
-				SMTPPort:        "587",
-				SMTPUser:        "user",
-				SMTPPassword:    "password",
+				Host: "example.com",
+				Path: "/contact",
+				ActionConfig: config.ActionConfig{
+					ToEmail:      "admin@example.com",
+					Subject:      "Contact Form",
+					FromEmail:    "noreply@example.com",
+					SMTPHost:     "smtp.example.com",
+					SMTPPort:     "587",
+					SMTPUser:     "user",
+					SMTPPassword: "password",
+				},
 				SuccessRedirect: "http://example.com/success",
 				ErrorRedirect:   "http://example.com/error",
 			},
@@ -157,24 +159,28 @@ func TestMultipleEndpoints(t *testing.T) {
 	cfg := &config.Config{
 		Endpoints: []config.EndpointConfig{
 			{
-				Path:            "/contact1",
-				ToEmail:         "admin1@example.com",
-				FromEmail:       "noreply@example.com",
-				SMTPHost:        "smtp.example.com",
-				SMTPPort:        "587",
-				SMTPUser:        "user",
-				SMTPPassword:    "password",
+				Path: "/contact1",
+				ActionConfig: config.ActionConfig{
+					ToEmail:      "admin1@example.com",
+					FromEmail:    "noreply@example.com",
+					SMTPHost:     "smtp.example.com",
+					SMTPPort:     "587",
+					SMTPUser:     "user",
+					SMTPPassword: "password",
+				},
 				SuccessRedirect: "http://example.com/success1",
 				ErrorRedirect:   "http://example.com/error1",
 			},
 			{
-				Path:            "/contact2",
-				ToEmail:         "admin2@example.com",
-				FromEmail:       "noreply@example.com",
-				SMTPHost:        "smtp.example.com",
-				SMTPPort:        "587",
-				SMTPUser:        "user",
-				SMTPPassword:    "password",
+				Path: "/contact2",
+				ActionConfig: config.ActionConfig{
+					ToEmail:      "admin2@example.com",
+					FromEmail:    "noreply@example.com",
+					SMTPHost:     "smtp.example.com",
+					SMTPPort:     "587",
+					SMTPUser:     "user",
+					SMTPPassword: "password",
+				},
 				SuccessRedirect: "http://example.com/success2",
 				ErrorRedirect:   "http://example.com/error2",
 			},
@@ -206,14 +212,16 @@ func TestMultipleEndpoints(t *testing.T) {
 func TestFormatsMessageCorrectly(t *testing.T) {
 	// setup
 	endpoint := &config.EndpointConfig{
-		Host:         "example.com",
-		Path:         "/contact",
-		ToEmail:      "admin@example.com",
-		FromEmail:    "noreply@example.com",
-		SMTPHost:     "smtp.example.com",
-		SMTPPort:     "587",
-		SMTPUser:     "user",
-		SMTPPassword: "password",
+		Host: "example.com",
+		Path: "/contact",
+		ActionConfig: config.ActionConfig{
+			ToEmail:      "admin@example.com",
+			FromEmail:    "noreply@example.com",
+			SMTPHost:     "smtp.example.com",
+			SMTPPort:     "587",
+			SMTPUser:     "user",
+			SMTPPassword: "password",
+		},
 	}
 
 	mockSender := new(MockMailSender)
@@ -239,11 +247,10 @@ func TestFormatsMessageCorrectly(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	// act
-	assert.NoError(t, parseForm(req))
-	err := sendMail(endpoint, mockSender, req, "admin@example.com", defaultSubject)
+	cfg := &config.Config{Endpoints: []config.EndpointConfig{*endpoint}}
+	newHandler(cfg, mockSender).ServeHTTP(httptest.NewRecorder(), req)
 
 	// test
-	assert.NoError(t, err)
 	assert.Contains(t, capturedMsg, "example.com")
 	assert.Contains(t, capturedMsg, "/contact")
 	assert.Contains(t, capturedMsg, "name:")
@@ -274,8 +281,8 @@ func TestInvalidFormData(t *testing.T) {
 func TestEndpointsWithSamePathAreSelectedByHost(t *testing.T) {
 	cfg := &config.Config{
 		Endpoints: []config.EndpointConfig{
-			{Host: "a.example", Path: "/contact", ToEmail: "owner@a.example", SuccessRedirect: "https://a.example/ok"},
-			{Host: "b.example", Path: "/contact", ToEmail: "owner@b.example", SuccessRedirect: "https://b.example/ok"},
+			{Host: "a.example", Path: "/contact", ActionConfig: config.ActionConfig{ToEmail: "owner@a.example"}, SuccessRedirect: "https://a.example/ok"},
+			{Host: "b.example", Path: "/contact", ActionConfig: config.ActionConfig{ToEmail: "owner@b.example"}, SuccessRedirect: "https://b.example/ok"},
 		},
 	}
 
