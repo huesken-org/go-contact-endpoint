@@ -1,13 +1,17 @@
-// Package sendmail wraps the smtp.SendMail function in
-// an interface for testing and abstraction.
+// Package sendmail sends mails via SMTP, behind an interface for testing and abstraction.
 package sendmail
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
+	"net"
 	"net/mail"
 	"net/smtp"
 	"strings"
@@ -19,14 +23,23 @@ type MailSender interface {
 	SendMail(host string, port string, username string, pasword string, from string, to string, replyTo string, subject string, msg string) error
 }
 
-type RealMailSender struct{}
+// defaultTimeout limits the time for sending a mail, from connecting to the server until it has accepted the mail.
+const defaultTimeout = 30 * time.Second
+
+// implicitTLSPort is the port on which servers expect TLS from the beginning, instead of STARTTLS.
+const implicitTLSPort = "465"
+
+// RealMailSender sends mails via SMTP. The zero value is ready to use.
+type RealMailSender struct {
+	// Timeout for sending a mail, defaultTimeout if 0.
+	Timeout time.Duration
+
+	// for tests, the defaults are used if empty
+	implicitTLSPort string
+	rootCAs         *x509.CertPool
+}
 
 func (s *RealMailSender) SendMail(host string, port string, username string, password string, from string, to string, replyTo string, subject string, msg string) error {
-	addr := host
-	if port != "" {
-		addr = fmt.Sprintf("%s:%s", host, port)
-	}
-
 	fromAddr, err := mail.ParseAddress(from)
 	if err != nil {
 		return fmt.Errorf("invalid from address %q: %w", from, err)
@@ -49,12 +62,76 @@ func (s *RealMailSender) SendMail(host string, port string, username string, pas
 		return err
 	}
 
-	return smtp.SendMail(
-		addr,
-		smtp.PlainAuth("", username, password, host),
-		fromAddr.Address,
-		[]string{toAddr.Address},
-		content)
+	client, err := s.connect(host, port)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	// without a username, the server is used without a login
+	if username != "" {
+		if ok, _ := client.Extension("AUTH"); !ok {
+			return errors.New("smtp server does not support a login")
+		}
+		// refuses to send the password over an unencrypted connection, except to localhost
+		if err := client.Auth(smtp.PlainAuth("", username, password, host)); err != nil {
+			return err
+		}
+	}
+
+	if err := client.Mail(fromAddr.Address); err != nil {
+		return err
+	}
+	if err := client.Rcpt(toAddr.Address); err != nil {
+		return err
+	}
+	w, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(content); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	// The server has accepted the mail, so problems from here on do not matter.
+	_ = client.Quit()
+	return nil
+}
+
+// connect connects to the server and encrypts the connection if possible.
+// The timeout applies to everything that is done with the client.
+func (s *RealMailSender) connect(host string, port string) (*smtp.Client, error) {
+	deadline := time.Now().Add(cmp.Or(s.Timeout, defaultTimeout))
+	dialer := &net.Dialer{Deadline: deadline}
+	conn, err := dialer.Dial("tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		conn.Close()
+		return nil, err
+	}
+
+	tlsConfig := &tls.Config{ServerName: host, RootCAs: s.rootCAs}
+	implicitTLS := port == cmp.Or(s.implicitTLSPort, implicitTLSPort)
+	if implicitTLS {
+		conn = tls.Client(conn, tlsConfig)
+	}
+
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if ok, _ := client.Extension("STARTTLS"); ok && !implicitTLS {
+		if err := client.StartTLS(tlsConfig); err != nil {
+			client.Close()
+			return nil, err
+		}
+	}
+	return client, nil
 }
 
 // buildMessage creates a complete plain text (UTF-8) mail, including its headers.
