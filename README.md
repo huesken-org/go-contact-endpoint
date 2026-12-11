@@ -21,10 +21,10 @@ endpoints:
     path: "/contact"
     to_email: !env CONTACT_TO_EMAIL
     from_email: !env CONTACT_FROM_EMAIL
-    smpt_host: !env SMTP_HOST
-    smpt_port: !env SMTP_PORT
-    smpt_user: !env SMTP_USER
-    smpt_password: !env SMTP_PASSWORD
+    smtp_host: !env SMTP_HOST
+    smtp_port: !env SMTP_PORT
+    smtp_user: !env SMTP_USER
+    smtp_password: !env SMTP_PASSWORD
     success_redirect: "https://your-static-site.com/thank-you"
     error_redirect: "https://your-static-site.com/error"
 ```

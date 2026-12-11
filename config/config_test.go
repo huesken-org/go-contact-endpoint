@@ -23,10 +23,10 @@ endpoints:
     to_email: "to@site.example"
     subject: "Hello"
     from_email: "from@site.example"
-    smpt_host: "smtp.example"
-    smpt_port: 587
-    smpt_user: "user"
-    smpt_password: !env TEST_SMTP_PASSWORD
+    smtp_host: "smtp.example"
+    smtp_port: 587
+    smtp_user: "user"
+    smtp_password: !env TEST_SMTP_PASSWORD
     success_redirect: "https://site.example/thank-you"
     error_redirect: "https://site.example/error"
 `), 0o600))

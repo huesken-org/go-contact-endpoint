@@ -19,10 +19,10 @@ type EndpointConfig struct {
 	ToEmail         EnvVar `yaml:"to_email"`
 	Subject         EnvVar `yaml:"subject"`
 	FromEmail       EnvVar `yaml:"from_email"`
-	SMTPHost        EnvVar `yaml:"smpt_host"`
-	SMTPPort        EnvVar `yaml:"smpt_port"`
-	SMTPUser        EnvVar `yaml:"smpt_user"`
-	SMTPPassword    EnvVar `yaml:"smpt_password"`
+	SMTPHost        EnvVar `yaml:"smtp_host"`
+	SMTPPort        EnvVar `yaml:"smtp_port"`
+	SMTPUser        EnvVar `yaml:"smtp_user"`
+	SMTPPassword    EnvVar `yaml:"smtp_password"`
 	SuccessRedirect EnvVar `yaml:"success_redirect"`
 	ErrorRedirect   EnvVar `yaml:"error_redirect"`
 	// Spam is the spam protection, nil if disabled.
