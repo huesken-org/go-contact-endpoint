@@ -71,6 +71,11 @@ func TestLoadInvalidSpamConfig(t *testing.T) {
 		{"discard with script", `{reaction: {action: discard, script: {command: [sh]}}, honeypot: {field: website}}`, `need action "send"`},
 		{"invalid script", `{reaction: {action: send, script: {}}, honeypot: {field: website}}`, "honeypot: reaction: script: command is missing"},
 		{"script and email", `{reaction: {action: send, to_email: a@a.example, script: {command: [sh]}}, honeypot: {field: website}}`, "email settings can not"},
+		{"content without rules", `{reaction: {action: discard}, content: {}}`, "at least one of"},
+		{"negative max_links", `{reaction: {action: discard}, content: {max_links: -1}}`, "must not be negative"},
+		{"blocked word without letters", `{reaction: {action: discard}, content: {blocked_words: ["$$$"]}}`, "no letters or digits"},
+		{"altcha without secret", `{reaction: {action: discard}, altcha: {}}`, "secret must have"},
+		{"altcha with negative cost", `{reaction: {action: discard}, altcha: {secret: 0123456789abcdef, cost: -1}}`, "must be positive"},
 		{"misspelled check", `{reaction: {action: discard}, honeypott: {field: website}}`, "honeypott not found"},
 	}
 	for _, tt := range tests {
@@ -79,4 +84,21 @@ func TestLoadInvalidSpamConfig(t *testing.T) {
 			assert.ErrorContains(t, err, tt.err)
 		})
 	}
+}
+
+func TestLoadContentAndAltcha(t *testing.T) {
+	t.Setenv("TEST_SECRET", "0123456789abcdef")
+	cfg, err := loadString(t, `
+endpoints:
+  - {`+emailYAML+`, spam: {
+      reaction: {action: discard},
+      content: {max_links: 0, blocked_words: [casino], required_fields: [name]},
+      altcha: {secret: !env TEST_SECRET}}}
+`)
+
+	require.NoError(t, err)
+	common := SpamCheck{Reaction: &SpamReaction{Action: "discard"}}
+	noLinks := Int(0)
+	assert.Equal(t, &ContentConfig{SpamCheck: common, MaxLinks: &noLinks, BlockedWords: []EnvVar{"casino"}, RequiredFields: []EnvVar{"name"}}, cfg.Endpoints[0].Spam.Content)
+	assert.Equal(t, &AltchaConfig{SpamCheck: common, Secret: "0123456789abcdef", Cost: 1000, Expires: Duration(10 * time.Minute)}, cfg.Endpoints[0].Spam.Altcha)
 }

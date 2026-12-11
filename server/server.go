@@ -2,6 +2,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -63,37 +64,60 @@ func newHandler(config *config.Config, mailSender sendmail.MailSender) http.Hand
 	}
 	c := cors.New(cors.Options{
 		AllowedOrigins:   corsOrigins,
-		AllowedMethods:   []string{"POST"},
+		AllowedMethods:   []string{"GET", "POST"}, // GET is for ALTCHA challenges
 		AllowCredentials: false,
 	})
 
 	h := &handler{trustedProxies: config.TrustedProxies}
 	for _, e := range config.Endpoints {
-		h.endpoints = append(h.endpoints, &endpoint{config: e, spam: newSpamFilter(e.Spam, c, mailSender), action: newAction(&e.ActionConfig, mailSender)})
+		h.endpoints = append(h.endpoints, &endpoint{config: e, spam: newSpamFilter(&e, c, mailSender), action: newAction(&e.ActionConfig, mailSender)})
 	}
 	return c.Handler(h)
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodPost {
-		for _, e := range h.endpoints {
-			if hostMatches(string(e.config.Host), r.Host) && r.URL.Path == string(e.config.Path) {
-				r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	e := h.findEndpoint(r)
+	switch {
+	case e != nil && r.Method == http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
-				// The action may take longer than the write timeout, so let that only start with the response.
-				// Errors are ignored, not every ResponseWriter (in tests) has deadlines.
-				rc := http.NewResponseController(w)
-				_ = rc.SetWriteDeadline(time.Time{})
-				location := h.submit(e, r)
-				_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		// The action may take longer than the write timeout, so let that only start with the response.
+		// Errors are ignored, not every ResponseWriter (in tests) has deadlines.
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Time{})
+		location := h.submit(e, r)
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
 
-				http.Redirect(w, r, location, http.StatusSeeOther)
-				return
-			}
+		http.Redirect(w, r, location, http.StatusSeeOther)
+	case e != nil && r.Method == http.MethodGet && e.spam.altcha != nil:
+		serveChallenge(e, w)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"message": "not found"}`))
+	}
+}
+
+// findEndpoint returns the endpoint the request is for, or nil if there is none.
+func (h *handler) findEndpoint(r *http.Request) *endpoint {
+	for _, e := range h.endpoints {
+		if hostMatches(string(e.config.Host), r.Host) && r.URL.Path == string(e.config.Path) {
+			return e
 		}
 	}
-	w.WriteHeader(http.StatusNotFound)
-	w.Write([]byte(`{"message": "not found"}`))
+	return nil
+}
+
+// serveChallenge responds with a new challenge for the ALTCHA widget.
+func serveChallenge(e *endpoint, w http.ResponseWriter) {
+	challenge, err := e.spam.altcha.challenge()
+	if err != nil {
+		log.Printf("failed to create altcha challenge for host %q, path %q: %v", e.config.Host, e.config.Path, err)
+		http.Error(w, `{"message": "internal error"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store") // every challenge can only be used once
+	_ = json.NewEncoder(w).Encode(challenge)
 }
 
 // submit handles a form submission to `e` and returns the URL to redirect to.

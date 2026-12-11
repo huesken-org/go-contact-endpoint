@@ -41,15 +41,8 @@ func newMessage(endpoint *config.EndpointConfig, r *http.Request, spam *spamVerd
 	m := &message{
 		Host:   string(endpoint.Host),
 		Path:   string(endpoint.Path),
-		Fields: maps.Clone(map[string][]string(r.Form)),
+		Fields: contentFields(endpoint.Spam, r.Form),
 		Files:  map[string][]string{},
-	}
-	// the empty honeypot field is of no interest to the recipient
-	if s := endpoint.Spam; s != nil && s.Honeypot != nil {
-		field := string(s.Honeypot.Field)
-		if strings.Join(m.Fields[field], "") == "" {
-			delete(m.Fields, field)
-		}
 	}
 	if r.MultipartForm != nil {
 		for key, files := range r.MultipartForm.File {
@@ -63,6 +56,23 @@ func newMessage(endpoint *config.EndpointConfig, r *http.Request, spam *spamVerd
 		m.SpamReason = spam.reason
 	}
 	return m
+}
+
+// contentFields returns the fields of the form without the ones that only exist for the spam protection.
+// `spam` may be nil.
+func contentFields(spam *config.SpamConfig, form url.Values) map[string][]string {
+	fields := maps.Clone(map[string][]string(form))
+	if spam == nil {
+		return fields
+	}
+	if spam.Altcha != nil {
+		delete(fields, altchaField)
+	}
+	// a filled honeypot field is interesting for the recipient
+	if h := spam.Honeypot; h != nil && strings.Join(fields[string(h.Field)], "") == "" {
+		delete(fields, string(h.Field))
+	}
+	return fields
 }
 
 // action is what to do with a message.

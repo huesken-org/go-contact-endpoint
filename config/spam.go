@@ -1,8 +1,12 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+	"unicode"
 )
 
 // Possible values for SpamReaction.Action.
@@ -23,6 +27,8 @@ type SpamConfig struct {
 	Reaction   *SpamReaction   `yaml:"reaction"`
 	Honeypot   *HoneypotConfig `yaml:"honeypot"`
 	Origin     *OriginConfig   `yaml:"origin"`
+	Content    *ContentConfig  `yaml:"content"`
+	Altcha     *AltchaConfig   `yaml:"altcha"`
 	IPLimit    *LimitConfig    `yaml:"ip_limit"`
 	TotalLimit *LimitConfig    `yaml:"total_limit"`
 }
@@ -47,7 +53,7 @@ func (c *SpamCheck) common() *SpamCheck { return c }
 // spamCheck is implemented by the configs of all checks.
 type spamCheck interface {
 	common() *SpamCheck
-	// validate checks the settings specific to the check.
+	// validate checks the settings specific to the check, and sets their defaults.
 	validate(corsOrigins []EnvVar) error
 }
 
@@ -78,6 +84,61 @@ func (c *OriginConfig) validate(corsOrigins []EnvVar) error {
 	return nil
 }
 
+// ContentConfig treats submissions as spam based on the content of their fields.
+type ContentConfig struct {
+	SpamCheck `yaml:",inline"`
+	// MaxLinks is the number of links allowed in all fields together, nil for no limit.
+	MaxLinks *Int `yaml:"max_links"`
+	// BlockedWords are words or phrases that must not be in any field, ignoring case and punctuation.
+	BlockedWords []EnvVar `yaml:"blocked_words"`
+	// RequiredFields are fields that must not be empty.
+	RequiredFields []EnvVar `yaml:"required_fields"`
+}
+
+func (c *ContentConfig) validate([]EnvVar) error {
+	if c.MaxLinks == nil && len(c.BlockedWords) == 0 && len(c.RequiredFields) == 0 {
+		return errors.New("at least one of max_links, blocked_words and required_fields must be set")
+	}
+	if c.MaxLinks != nil && *c.MaxLinks < 0 {
+		return errors.New("max_links must not be negative")
+	}
+	for _, word := range c.BlockedWords {
+		if !strings.ContainsFunc(string(word), func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			return fmt.Errorf("blocked_words: %q contains no letters or digits", word)
+		}
+	}
+	return nil
+}
+
+// AltchaConfig treats submissions as spam without a solved ALTCHA challenge (https://altcha.org).
+type AltchaConfig struct {
+	SpamCheck `yaml:",inline"`
+	// Secret signs the challenges.
+	Secret EnvVar `yaml:"secret"`
+	// Cost is the difficulty of the challenges, as number of PBKDF2 iterations per attempt.
+	Cost Int `yaml:"cost"`
+	// Expires is how long a challenge can be used.
+	Expires Duration `yaml:"expires"`
+}
+
+const (
+	minAltchaSecretLength = 16
+	defaultAltchaCost     = 1000
+	defaultAltchaExpires  = 10 * time.Minute
+)
+
+func (c *AltchaConfig) validate([]EnvVar) error {
+	if len(c.Secret) < minAltchaSecretLength {
+		return fmt.Errorf("secret must have at least %d characters", minAltchaSecretLength)
+	}
+	if c.Cost < 0 || c.Expires < 0 {
+		return errors.New("cost and expires must be positive")
+	}
+	c.Cost = cmp.Or(c.Cost, defaultAltchaCost)
+	c.Expires = cmp.Or(c.Expires, Duration(defaultAltchaExpires))
+	return nil
+}
+
 // LimitConfig treats submissions as spam if there are more than `Max` in the duration `Per`.
 type LimitConfig struct {
 	SpamCheck `yaml:",inline"`
@@ -100,6 +161,12 @@ func (s *SpamConfig) checks() map[string]spamCheck {
 	}
 	if s.Origin != nil && bool(s.Origin.Enabled) {
 		checks["origin"] = s.Origin
+	}
+	if s.Content != nil {
+		checks["content"] = s.Content
+	}
+	if s.Altcha != nil {
+		checks["altcha"] = s.Altcha
 	}
 	if s.IPLimit != nil {
 		checks["ip_limit"] = s.IPLimit

@@ -47,6 +47,8 @@ type spamFilter struct {
 	checks []configuredCheck
 	// totalLimit is not part of `checks`, because it depends on their result.
 	totalLimit *configuredCheck
+	// altcha is nil if not configured.
+	altcha *altcha
 }
 
 type configuredCheck struct {
@@ -54,9 +56,10 @@ type configuredCheck struct {
 	configuredReaction
 }
 
-// newSpamFilter sets up all checks enabled in `cfg`, which may be nil.
-func newSpamFilter(cfg *config.SpamConfig, c *cors.Cors, mailSender sendmail.MailSender) *spamFilter {
+// newSpamFilter sets up all spam checks enabled for the endpoint.
+func newSpamFilter(endpoint *config.EndpointConfig, c *cors.Cors, mailSender sendmail.MailSender) *spamFilter {
 	f := &spamFilter{}
+	cfg := endpoint.Spam
 	if cfg == nil {
 		return f
 	}
@@ -65,6 +68,13 @@ func newSpamFilter(cfg *config.SpamConfig, c *cors.Cors, mailSender sendmail.Mai
 	}
 	if o := cfg.Origin; o != nil && bool(o.Enabled) {
 		f.checks = append(f.checks, configuredCheck{originCheck(c), newReaction(o.Reaction, mailSender)})
+	}
+	if cfg.Content != nil {
+		f.checks = append(f.checks, configuredCheck{contentCheck(cfg), newReaction(cfg.Content.Reaction, mailSender)})
+	}
+	if a := cfg.Altcha; a != nil {
+		f.altcha = newAltcha(a, string(endpoint.Host), string(endpoint.Path))
+		f.checks = append(f.checks, configuredCheck{f.altcha.check, newReaction(a.Reaction, mailSender)})
 	}
 	if l := cfg.IPLimit; l != nil {
 		f.checks = append(f.checks, configuredCheck{ipLimitCheck(l), newReaction(l.Reaction, mailSender)})

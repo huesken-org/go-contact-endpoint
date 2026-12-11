@@ -134,6 +134,20 @@ endpoints:
         reaction:
           action: send
           to_email: "spam@your-static-site.com"
+      # Any of these rules is violated, all of them are optional
+      content:
+        max_links: 2 # in all fields together
+        blocked_words: ["casino", "seo services"]
+        required_fields: ["message"]
+        reaction:
+          action: send
+          to_email: "spam@your-static-site.com"
+      # No valid ALTCHA solution has been submitted
+      altcha:
+        secret: !env ALTCHA_SECRET
+        reaction:
+          action: discard
+          redirect: "https://your-static-site.com/captcha-failed"
       # More than 5 submissions per hour from the same IP
       ip_limit:
         max: 5
@@ -198,9 +212,38 @@ All detected spam is logged with its reason and the IP of the sender, but withou
   </div>
   ```
 - **`origin`** also catches real visitors if your site sets `Referrer-Policy: no-referrer`.
+- **`content`** only finds whole words and phrases, ignoring case and punctuation: `casino` is found in "CASINO!", but not in "casinos". Links are counted if they start with `http://`, `https://` or `www.`.
+- **`altcha`** needs a widget in your form, see [ALTCHA](#altcha).
 - **`ip_limit`** treats a whole IPv6 /64 network as one IP.
 - **`total_limit`** includes messages processed by the `send` action, and can not use that action itself.
 - The limits are kept in memory, so they are reset by a restart and not shared between instances.
+
+### ALTCHA
+
+[ALTCHA](https://altcha.org) is a self-hosted captcha without puzzles: the browser of the visitor has to solve a small computing task. No data is sent to third parties.
+
+Host the [widget](https://www.npmjs.com/package/altcha) (version 3) on your site and add it to your form. The challenges come from the same URL that the form is submitted to:
+
+```html
+<script async defer src="/altcha.js" type="module"></script>
+
+<form method="POST" action="https://your-contact-endpoint.com/contact">
+  <!-- ... -->
+  <altcha-widget challenge="https://your-contact-endpoint.com/contact" auto="onsubmit"></altcha-widget>
+  <button type="submit">Send</button>
+</form>
+```
+
+The origin of your site must be in `cors_origins`, and your site must use HTTPS (except on `localhost`).
+
+```yaml
+altcha:
+  secret: !env ALTCHA_SECRET # at least 16 characters, for example from: openssl rand -hex 32
+  cost: 1000                 # optional, difficulty of the challenges (this is the default)
+  expires: 10m               # optional, how long a challenge can be used (this is the default)
+```
+
+Visitors without JavaScript can not solve the challenge, and every solution is only accepted once. Set a `redirect` to a page that explains this, so that their message is not lost without notice.
 
 ### Reverse proxy
 
