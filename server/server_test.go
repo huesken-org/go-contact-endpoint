@@ -269,3 +269,52 @@ func TestSendMailInvalidFormData(t *testing.T) {
 	assert.Error(t, err)
 	mockSender.AssertNotCalled(t, "SendMail")
 }
+
+func TestEndpointsWithSamePathAreSelectedByHost(t *testing.T) {
+	cfg := &config.Config{
+		Endpoints: []config.EndpointConfig{
+			{Host: "a.example", Path: "/contact", ToEmail: "owner@a.example", SuccessRedirect: "https://a.example/ok"},
+			{Host: "b.example", Path: "/contact", ToEmail: "owner@b.example", SuccessRedirect: "https://b.example/ok"},
+		},
+	}
+
+	tests := []struct {
+		host     string
+		to       string // empty if no mail should be sent
+		location string
+	}{
+		{"a.example", "owner@a.example", "https://a.example/ok"},
+		{"b.example", "owner@b.example", "https://b.example/ok"},
+		{"B.example:8080", "owner@b.example", "https://b.example/ok"},
+		{"unknown.example", "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.host, func(t *testing.T) {
+			// setup
+			mockSender := new(MockMailSender)
+			if tt.to != "" {
+				mockSender.On("SendMail",
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+					mock.Anything, tt.to, mock.Anything, mock.Anything,
+				).Return(nil)
+			}
+			req := httptest.NewRequest("POST", "/contact", strings.NewReader("name=Jane"))
+			req.Host = tt.host
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+
+			// act
+			httpHandler(cfg, mockSender, w, req)
+
+			// test
+			if tt.to == "" {
+				assert.Equal(t, http.StatusNotFound, w.Code)
+			} else {
+				assert.Equal(t, http.StatusSeeOther, w.Code)
+			}
+			assert.Equal(t, tt.location, w.Header().Get("Location"))
+			mockSender.AssertExpectations(t)
+		})
+	}
+}

@@ -4,7 +4,9 @@ package server
 import (
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
@@ -55,7 +57,7 @@ func httpHandler(config *config.Config, mailSender sendmail.MailSender, w http.R
 	case "POST":
 		// Is it one of our endpoints?
 		for _, endpoint := range config.Endpoints {
-			if (r.URL.Host == string(endpoint.Host) || r.URL.Host == "") && (r.URL.Path == "" || r.URL.Path == string(endpoint.Path)) {
+			if hostMatches(string(endpoint.Host), r.Host) && r.URL.Path == string(endpoint.Path) {
 				err := sendMail(&endpoint, mailSender, r)
 				if err != nil {
 					http.Redirect(w, r, string(endpoint.ErrorRedirect), http.StatusSeeOther)
@@ -72,6 +74,18 @@ func httpHandler(config *config.Config, mailSender sendmail.MailSender, w http.R
 		w.WriteHeader(http.StatusNotFound)
 		w.Write([]byte(`{"message": "not found"}`))
 	}
+}
+
+// hostMatches reports whether the Host header `requestHost` belongs to the configured host.
+//
+// The comparison ignores case, and the port of `requestHost` unless `configured` has one too.
+// An empty `configured` host matches every request.
+func hostMatches(configured string, requestHost string) bool {
+	if configured == "" || strings.EqualFold(configured, requestHost) {
+		return true
+	}
+	host, _, err := net.SplitHostPort(requestHost)
+	return err == nil && strings.EqualFold(configured, host)
 }
 
 // Does the actual formatting and sending of the mail.
