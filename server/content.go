@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
+	"github.com/huesken-org/go-contact-endpoint/config"
 )
 
 // linkPattern matches the beginning of links, so that every link is counted once.

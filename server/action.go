@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
+	"github.com/huesken-org/go-contact-endpoint/config"
+	"github.com/huesken-org/go-contact-endpoint/sendmail"
 )
 
 // defaultSubject is used for endpoints without a configured subject.

@@ -8,9 +8,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/server"
+	"github.com/huesken-org/go-contact-endpoint/config"
+	"github.com/huesken-org/go-contact-endpoint/sendmail"
+	"github.com/huesken-org/go-contact-endpoint/server"
 )
 
 type args struct {

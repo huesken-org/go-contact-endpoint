@@ -1,4 +1,4 @@
-module github.com/RudolfVonKrugstein/go-contact-endpoint
+module github.com/huesken-org/go-contact-endpoint
 
 go 1.27.0
 

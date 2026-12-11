@@ -6,8 +6,8 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
 	altchalib "github.com/altcha-org/altcha-lib-go/v2"
+	"github.com/huesken-org/go-contact-endpoint/config"
 )
 
 // altchaField is the form field in which the ALTCHA widget submits the solution.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
+	"github.com/huesken-org/go-contact-endpoint/config"
 	"github.com/mattn/go-jev"
 )
 
