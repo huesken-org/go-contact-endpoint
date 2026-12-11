@@ -55,6 +55,82 @@ The `-config` flag is optional and defaults to `config.yaml` in the current dire
 
 All submitted form fields are included in the email body. Both `application/x-www-form-urlencoded` (the HTML default) and `multipart/form-data` (e.g. JavaScript's `FormData`) are supported, up to 10 MB per submission. Uploaded files are not forwarded, the email only mentions their names.
 
+## Spam protection
+
+Spam protection is configured per endpoint with the optional `spam` section. Every check is optional, and only the configured ones are active:
+
+```yaml
+endpoints:
+  - host: "your-contact-endpoint.com"
+    path: "/contact"
+    # ...
+    spam:
+      # Used by all checks without their own reaction. Every check can have its own.
+      reaction:
+        action: discard
+      # The (invisible) form field "website" has been filled
+      honeypot:
+        field: "website"
+      # The Origin header is missing or not in cors_origins
+      origin:
+        enabled: true
+        reaction:
+          action: send
+          to_email: "spam@your-static-site.com"
+      # More than 5 submissions per hour from the same IP
+      ip_limit:
+        max: 5
+        per: 1h
+        reaction:
+          action: redirect
+          redirect: "https://your-static-site.com/too-many-messages"
+      # More than 50 mails per day for the whole endpoint
+      total_limit:
+        max: 50
+        per: 24h
+        reaction:
+          action: redirect
+          redirect: "https://your-static-site.com/too-many-messages"
+```
+
+### Reactions
+
+| `action`   | Mail is sent                                                                     | Visitor is redirected to |
+|------------|----------------------------------------------------------------------------------|--------------------------|
+| `discard`  | no                                                                               | `success_redirect`       |
+| `redirect` | no                                                                               | `redirect`               |
+| `send`     | yes, with `[SPAM]` in the subject, to `to_email` (default: the endpoint's `to_email`) | `success_redirect`       |
+
+If several checks detect spam, the first one that prevents the mail (`discard` or `redirect`) decides. `send` only applies if none of them does.
+
+All detected spam is logged with its reason and the IP of the sender, but without the message. Real visitors can hit the limits too. With `discard` they would believe that their message has been sent, so prefer `redirect` there.
+
+### Notes on the checks
+
+- **`honeypot`** needs a field in your form that humans do not see:
+
+  ```html
+  <div style="position:absolute; left:-9999px" aria-hidden="true">
+    <input name="website" tabindex="-1" autocomplete="off" />
+  </div>
+  ```
+- **`origin`** also catches real visitors if your site sets `Referrer-Policy: no-referrer`.
+- **`ip_limit`** treats a whole IPv6 /64 network as one IP.
+- **`total_limit`** includes mails sent by the `send` action, and can not use that action itself.
+- The limits are kept in memory, so they are reset by a restart and not shared between instances.
+
+### Reverse proxy
+
+Behind a reverse proxy, all requests come from the IP of the proxy, so all visitors would share one `ip_limit`. List your proxies (IPs or CIDR ranges), so that their `X-Forwarded-For` header is used:
+
+```yaml
+trusted_proxies:
+  - "127.0.0.1"
+  - "10.0.0.0/8"
+```
+
+The proxy must add the client to that header (for nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+
 ## CORS
 
-Configure `cors_origins` with the origin(s) of your static site so browsers allow cross-origin form submissions.
+Configure `cors_origins` with the origin(s) of your static site so browsers allow cross-origin form submissions. This alone does not block submissions from other origins, use the `origin` spam check for that.

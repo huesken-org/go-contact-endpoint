@@ -72,7 +72,7 @@ func TestPostToValidEndpointSuccess(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	// act
-	httpHandler(cfg, mockSender, w, req)
+	newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 	// test
 	assert.Equal(t, http.StatusSeeOther, w.Code)
@@ -108,7 +108,7 @@ func TestPostToValidEndpointMailError(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	// act
-	httpHandler(cfg, mockSender, w, req)
+	newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 	// test
 	assert.Equal(t, http.StatusSeeOther, w.Code)
@@ -127,7 +127,7 @@ func TestPostToInvalidEndpointNotFound(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	// act
-	httpHandler(cfg, mockSender, w, req)
+	newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 	// test
 	assert.Equal(t, http.StatusNotFound, w.Code)
@@ -144,7 +144,7 @@ func TestGetRequestNotFound(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	// act
-	httpHandler(cfg, mockSender, w, req)
+	newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 	// test
 	assert.Equal(t, http.StatusNotFound, w.Code)
@@ -195,7 +195,7 @@ func TestMultipleEndpoints(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	// act
-	httpHandler(cfg, mockSender, w, req)
+	newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 	// test
 	assert.Equal(t, http.StatusSeeOther, w.Code)
@@ -239,7 +239,8 @@ func TestFormatsMessageCorrectly(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	// act
-	err := sendMail(endpoint, mockSender, req)
+	assert.NoError(t, parseForm(req))
+	err := sendMail(endpoint, mockSender, req, "admin@example.com", mailSubject)
 
 	// test
 	assert.NoError(t, err)
@@ -252,19 +253,8 @@ func TestFormatsMessageCorrectly(t *testing.T) {
 	mockSender.AssertExpectations(t)
 }
 
-func TestSendMailInvalidFormData(t *testing.T) {
+func TestInvalidFormData(t *testing.T) {
 	// setup
-	endpoint := &config.EndpointConfig{
-		Host:         "example.com",
-		Path:         "/contact",
-		ToEmail:      "admin@example.com",
-		FromEmail:    "noreply@example.com",
-		SMTPHost:     "smtp.example.com",
-		SMTPPort:     "587",
-		SMTPUser:     "user",
-		SMTPPassword: "password",
-	}
-
 	mockSender := new(MockMailSender)
 
 	// Create a request with invalid form data (wrong content-type for the body)
@@ -272,11 +262,12 @@ func TestSendMailInvalidFormData(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	// act
-	err := sendMail(endpoint, mockSender, req)
+	w := httptest.NewRecorder()
+	newHandler(createTestConfig(), mockSender).ServeHTTP(w, req)
 
 	// test
 	// Form parsing should fail with invalid percent-encoded data
-	assert.Error(t, err)
+	assert.Equal(t, "http://example.com/error", w.Header().Get("Location"))
 	mockSender.AssertNotCalled(t, "SendMail")
 }
 
@@ -315,7 +306,7 @@ func TestEndpointsWithSamePathAreSelectedByHost(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			// act
-			httpHandler(cfg, mockSender, w, req)
+			newHandler(cfg, mockSender).ServeHTTP(w, req)
 
 			// test
 			if tt.to == "" {
@@ -373,7 +364,7 @@ func TestPostMultipartForm(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			// act
-			httpHandler(createTestConfig(), mockSender, w, req)
+			newHandler(createTestConfig(), mockSender).ServeHTTP(w, req)
 
 			// test
 			assert.Equal(t, http.StatusSeeOther, w.Code)
