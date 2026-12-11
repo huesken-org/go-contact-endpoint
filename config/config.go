@@ -21,8 +21,8 @@ type EndpointConfig struct {
 	SMTPPort        EnvVar `yaml:"smpt_port"`
 	SMTPUser        EnvVar `yaml:"smpt_user"`
 	SMTPPassword    EnvVar `yaml:"smpt_password"`
-	SuccessRedirect EnvVar `yal:"success_redirect"`
-	ErrorRedirect   EnvVar `yal:"error_redirect"`
+	SuccessRedirect EnvVar `yaml:"success_redirect"`
+	ErrorRedirect   EnvVar `yaml:"error_redirect"`
 }
 
 // Config holds the configuration loaded from file.
