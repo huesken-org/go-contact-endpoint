@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -79,6 +81,11 @@ func TestPostToValidEndpointSuccess(t *testing.T) {
 
 func TestPostToValidEndpointMailError(t *testing.T) {
 	// setup
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
 	cfg := createTestConfig()
 	mockSender := new(MockMailSender)
 	mockSender.On("SendMail",
@@ -105,6 +112,8 @@ func TestPostToValidEndpointMailError(t *testing.T) {
 	// test
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "http://example.com/error", w.Header().Get("Location"))
+	assert.Contains(t, logs.String(), "smtp error")
+	assert.NotContains(t, logs.String(), "John Doe")
 	mockSender.AssertExpectations(t)
 }
 

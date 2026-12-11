@@ -60,6 +60,7 @@ func httpHandler(config *config.Config, mailSender sendmail.MailSender, w http.R
 			if hostMatches(string(endpoint.Host), r.Host) && r.URL.Path == string(endpoint.Path) {
 				err := sendMail(&endpoint, mailSender, r)
 				if err != nil {
+					log.Printf("failed to send contact message for host %q, path %q: %v", endpoint.Host, endpoint.Path, err)
 					http.Redirect(w, r, string(endpoint.ErrorRedirect), http.StatusSeeOther)
 				} else {
 					http.Redirect(w, r, string(endpoint.SuccessRedirect), http.StatusSeeOther)
