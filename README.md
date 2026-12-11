@@ -29,7 +29,9 @@ endpoints:
     error_redirect: "https://your-static-site.com/error"
 ```
 
-Multiple endpoints are supported, so one instance can serve several sites or forms.
+Multiple endpoints are supported, so one instance can serve several sites or forms. A request is matched by its `Host` header and path; leave out `host` to accept any host.
+
+If the service runs behind a reverse proxy, the proxy must pass on the original `Host` header (for nginx: `proxy_set_header Host $host;`). Otherwise requests will not match and return a 404.
 
 ## Usage
 
