@@ -258,7 +258,7 @@ Visitors without JavaScript can not solve the challenge, and every solution is o
 
 [Jev](https://typesafe.ai) is an AI model that answers questions about a text with a probability. The `jev` check asks it whether a message is spam.
 
-> **Privacy: this check sends the messages of your visitors to another company.**
+> **Privacy: by default, this check sends the messages of your visitors to another company.** To avoid that, [host a model yourself](#hosting-the-model-yourself).
 >
 > - The content of all form fields listed in `fields` is sent to TypeSafe AI, whose service is [hosted in the United States](https://typesafe.ai/legal/privacy-policy). Messages often contain personal data, even if you only send the message field.
 > - You are responsible for doing this lawfully. If you have visitors from the EU, this includes telling them about it in your privacy policy, and having a data processing agreement. TypeSafe has [one](https://typesafe.ai/legal/data-processing), which includes the EU standard contractual clauses.
@@ -282,9 +282,39 @@ jev:
   url: "http://localhost:8080"
 ```
 
-With `url`, the data is sent to that server instead of TypeSafe, and `api_key` is optional.
+With `url`, the data is sent to that server instead of TypeSafe, and `api_key` is optional. See [below](#hosting-the-model-yourself) for an example.
 
 If Jev can not be reached, is too slow or responds with an error, the message is treated as not being spam, and the problem is logged. The log also contains the probability for every checked message, which helps to find the right `threshold`. As the model can be wrong, prefer the action `send` over `discard`. Only the first 10,000 characters of every field are checked.
+
+#### Hosting the model yourself
+
+Jev itself can not be self-hosted, but there are free models with the same API. They can be run with [ollaya](https://github.com/ollaya-dev/ollaya), so that the messages stay on your server:
+
+```sh
+docker run -d --name ollaya --restart unless-stopped \
+  -p 127.0.0.1:11435:11435 \
+  -e OLLAYA_KEEP_ALIVE=-1 \
+  -v ollaya:/home/ollaya/.ollaya \
+  ghcr.io/ollaya-dev/ollaya
+docker exec ollaya ollaya pull laya:multilingual
+```
+
+```yaml
+jev:
+  url: "http://localhost:11435"
+  model: "laya:multilingual"
+  fields: ["message"]
+  timeout: 30s
+  reaction:
+    action: send
+    to_email: "spam@your-static-site.com"
+```
+
+- **Security:** without an API key, everyone who can reach ollaya can use it and delete its models. The command above only makes it available on the same machine (`127.0.0.1`). If other machines need access, set `OLLAYA_API_KEY` for ollaya and the same key as `api_key` here.
+- **Timeout:** the first request has to load the model, which can take longer than the default timeout of 5 seconds. The message would then not be checked. `OLLAYA_KEEP_ALIVE=-1` keeps the model loaded afterwards, by default it is unloaded after 5 minutes without requests.
+- **Resources:** `laya:multilingual` does not need a GPU. In a test on a PC with 16 CPU threads it needed about 3 GB of memory and 0.2 seconds per message.
+- **Quality:** in the same small test with 20 German and English messages, it found all 10 spam messages, but also considered 1 of 10 real messages spam, with a probability of 0.99. So use the action `send`, not `discard`.
+- **Other models:** every model needs its own `threshold`, so check the probabilities in the log after changing it.
 
 ### Reverse proxy
 
