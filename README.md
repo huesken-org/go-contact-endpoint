@@ -33,6 +33,8 @@ endpoints:
 
 Set `reply_to_field` to the name of the form field in which visitors enter their email address. Replying to the email then goes to the visitor instead of `from_email`. If the field does not contain a valid address, the email is sent without `Reply-To`.
 
+The connection to the mail server is encrypted from the start on port 465, and with STARTTLS on all other ports if the server supports it. Leave out `smtp_user` and `smtp_password` for a server without a login. Sending a mail fails if it takes longer than 30 seconds.
+
 Multiple endpoints are supported, so one instance can serve several sites or forms. A request is matched by its `Host` header and path; leave out `host` to accept any host.
 
 If the service runs behind a reverse proxy, the proxy must pass on the original `Host` header (for nginx: `proxy_set_header Host $host;`). Otherwise requests will not match and return a 404.
@@ -98,6 +100,8 @@ go build -o go-contact-endpoint .
 ```
 
 The `-config` flag is optional and defaults to `config.yaml` in the current directory.
+
+On `SIGTERM` or `SIGINT` (Ctrl+C), the service finishes the submissions it is working on before it exits. A second signal stops it immediately. This can take as long as your longest timeout, so make sure it is not killed earlier: for example, `docker stop` only waits 10 seconds by default (change it with `--stop-timeout`). With systemd, set `KillMode=mixed` if you use scripts, otherwise systemd also stops a running script.
 
 ## HTML form example
 

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
@@ -24,5 +28,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	server.StartAndListenForever(config, &sendmail.RealMailSender{})
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// a second signal stops the service immediately
+	context.AfterFunc(ctx, stop)
+
+	if err := server.Run(ctx, config, &sendmail.RealMailSender{}); err != nil {
+		log.Fatal(err)
+	}
 }

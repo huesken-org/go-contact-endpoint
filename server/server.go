@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -20,11 +21,12 @@ const maxBodyBytes = 10 << 20
 
 const writeTimeout = 10 * time.Second
 
-// StartAndListenForever starts the HTTP server and listens forever (does not return unless a fatal error occurs).
+// Run starts the HTTP server and serves requests until `ctx` is done. It then stops accepting
+// new requests, and returns nil when all running ones are finished.
 //
 // It serves the endpoints defined in `config` and in case of a POST request
 // to one of the endpoints, it runs its action (by default sending a mail using `mailSender`).
-func StartAndListenForever(config *config.Config, mailSender sendmail.MailSender) {
+func Run(ctx context.Context, config *config.Config, mailSender sendmail.MailSender) error {
 	// HTTP server
 	addr := string(config.Bind)
 	if addr == "" {
@@ -38,7 +40,25 @@ func StartAndListenForever(config *config.Config, mailSender sendmail.MailSender
 		MaxHeaderBytes: 1 << 20,
 	}
 
-	log.Fatal(server.ListenAndServe())
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, server, listener)
+}
+
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	log.Print("shutting down, waiting for running submissions")
+	// This does not need a timeout, because all actions and checks have one.
+	return server.Shutdown(context.Background())
 }
 
 // handler serves the endpoints defined in the config.
