@@ -155,6 +155,14 @@ endpoints:
         reaction:
           action: discard
           redirect: "https://your-static-site.com/too-many-messages"
+      # The AI model Jev considers it spam.
+      # Sends the listed fields to an external service in the US, read the section "Jev" first!
+      jev:
+        api_key: !env JEV_API_KEY
+        fields: ["message"]
+        reaction:
+          action: send
+          to_email: "spam@your-static-site.com"
       # More than 50 messages per day for the whole endpoint
       total_limit:
         max: 50
@@ -215,6 +223,7 @@ All detected spam is logged with its reason and the IP of the sender, but withou
 - **`content`** only finds whole words and phrases, ignoring case and punctuation: `casino` is found in "CASINO!", but not in "casinos". Links are counted if they start with `http://`, `https://` or `www.`.
 - **`altcha`** needs a widget in your form, see [ALTCHA](#altcha).
 - **`ip_limit`** treats a whole IPv6 /64 network as one IP.
+- **`jev`** sends data to an external service, see [Jev](#jev).
 - **`total_limit`** includes messages processed by the `send` action, and can not use that action itself.
 - The limits are kept in memory, so they are reset by a restart and not shared between instances.
 
@@ -244,6 +253,38 @@ altcha:
 ```
 
 Visitors without JavaScript can not solve the challenge, and every solution is only accepted once. Set a `redirect` to a page that explains this, so that their message is not lost without notice.
+
+### Jev
+
+[Jev](https://typesafe.ai) is an AI model that answers questions about a text with a probability. The `jev` check asks it whether a message is spam.
+
+> **Privacy: this check sends the messages of your visitors to another company.**
+>
+> - The content of all form fields listed in `fields` is sent to TypeSafe AI, whose service is [hosted in the United States](https://typesafe.ai/legal/privacy-policy). Messages often contain personal data, even if you only send the message field.
+> - You are responsible for doing this lawfully. If you have visitors from the EU, this includes telling them about it in your privacy policy, and having a data processing agreement. TypeSafe has [one](https://typesafe.ai/legal/data-processing), which includes the EU standard contractual clauses.
+> - TypeSafe states that it does not train models on the input. It does not state a fixed time after which the input is deleted.
+> - Do not use this check for forms that ask for sensitive data, such as health information.
+>
+> This is a summary from December 2026 and not legal advice. The check is off unless you configure it.
+
+To limit what is sent, there is no default for `fields`, only list what is needed to recognize spam. Messages that another check has already found to be spam are not sent. Neither are the names of uploaded files, the IP address or any other information about the visitor.
+
+```yaml
+jev:
+  api_key: !env JEV_API_KEY
+  fields: ["message"]  # the form fields that are sent
+  threshold: 0.9       # optional, spam probability (0 to 1) from which on it is spam (this is the default)
+  timeout: 5s          # optional (this is the default)
+  model: "jev-1.14.0"  # optional (this is the default)
+  # optional, a question to which the answer "yes" means spam. Describe what is normal for your site:
+  instructions: "Is this message to a bicycle shop spam? Questions from suppliers are not spam."
+  # optional, another server with the same API, for example one that you host yourself
+  url: "http://localhost:8080"
+```
+
+With `url`, the data is sent to that server instead of TypeSafe, and `api_key` is optional.
+
+If Jev can not be reached, is too slow or responds with an error, the message is treated as not being spam, and the problem is logged. The log also contains the probability for every checked message, which helps to find the right `threshold`. As the model can be wrong, prefer the action `send` over `discard`. Only the first 10,000 characters of every field are checked.
 
 ### Reverse proxy
 

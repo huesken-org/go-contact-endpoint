@@ -76,6 +76,11 @@ func TestLoadInvalidSpamConfig(t *testing.T) {
 		{"blocked word without letters", `{reaction: {action: discard}, content: {blocked_words: ["$$$"]}}`, "no letters or digits"},
 		{"altcha without secret", `{reaction: {action: discard}, altcha: {}}`, "secret must have"},
 		{"altcha with negative cost", `{reaction: {action: discard}, altcha: {secret: 0123456789abcdef, cost: -1}}`, "must be positive"},
+		{"jev without fields", `{reaction: {action: discard}, jev: {api_key: x}}`, "fields must be set"},
+		{"jev without key", `{reaction: {action: discard}, jev: {fields: [message]}}`, "api_key is missing"},
+		{"jev with invalid url", `{reaction: {action: discard}, jev: {fields: [message], url: "localhost:1"}}`, "valid http or https url"},
+		{"jev with threshold in percent", `{reaction: {action: discard}, jev: {api_key: x, fields: [message], threshold: 90}}`, "between 0 and 1"},
+		{"jev with NaN threshold", `{reaction: {action: discard}, jev: {api_key: x, fields: [message], threshold: NaN}}`, "between 0 and 1"},
 		{"misspelled check", `{reaction: {action: discard}, honeypott: {field: website}}`, "honeypott not found"},
 	}
 	for _, tt := range tests {
@@ -101,4 +106,23 @@ endpoints:
 	noLinks := Int(0)
 	assert.Equal(t, &ContentConfig{SpamCheck: common, MaxLinks: &noLinks, BlockedWords: []EnvVar{"casino"}, RequiredFields: []EnvVar{"name"}}, cfg.Endpoints[0].Spam.Content)
 	assert.Equal(t, &AltchaConfig{SpamCheck: common, Secret: "0123456789abcdef", Cost: 1000, Expires: Duration(10 * time.Minute)}, cfg.Endpoints[0].Spam.Altcha)
+}
+
+func TestLoadJev(t *testing.T) {
+	t.Setenv("TEST_KEY", "secret")
+	cfg, err := loadString(t, `
+endpoints:
+  - {`+emailYAML+`, spam: {reaction: {action: discard}, jev: {api_key: !env TEST_KEY, fields: [message], threshold: 0.8}}}
+`)
+
+	require.NoError(t, err)
+	assert.Equal(t, &JevConfig{
+		SpamCheck:    SpamCheck{Reaction: &SpamReaction{Action: "discard"}},
+		Fields:       []EnvVar{"message"},
+		APIKey:       "secret",
+		Threshold:    0.8,
+		Instructions: defaultJevInstructions,
+		Model:        "jev-1.14.0",
+		Timeout:      Duration(5 * time.Second),
+	}, cfg.Endpoints[0].Spam.Jev)
 }

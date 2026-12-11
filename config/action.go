@@ -115,9 +115,8 @@ func (s *ScriptConfig) prepare() error {
 }
 
 func (w *WebhookConfig) prepare() error {
-	// The URL may contain secrets, so it must not be part of the error.
-	u, err := url.Parse(string(w.URL))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if !isHTTPURL(w.URL) {
+		// The URL may contain secrets, so it must not be part of the error.
 		return errors.New("url must be a valid http or https url")
 	}
 	return prepareTimeout(&w.Timeout)
@@ -131,4 +130,9 @@ func prepareTimeout(timeout *Duration) error {
 		*timeout = Duration(defaultActionTimeout)
 	}
 	return nil
+}
+
+func isHTTPURL(s EnvVar) bool {
+	u, err := url.Parse(string(s))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

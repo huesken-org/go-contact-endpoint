@@ -54,6 +54,8 @@ type spamFilter struct {
 type configuredCheck struct {
 	check spamCheck
 	configuredReaction
+	// external checks send the message to another service, so they only get what is not already known to be spam.
+	external bool
 }
 
 // newSpamFilter sets up all spam checks enabled for the endpoint.
@@ -64,23 +66,26 @@ func newSpamFilter(endpoint *config.EndpointConfig, c *cors.Cors, mailSender sen
 		return f
 	}
 	if h := cfg.Honeypot; h != nil {
-		f.checks = append(f.checks, configuredCheck{honeypotCheck(string(h.Field)), newReaction(h.Reaction, mailSender)})
+		f.checks = append(f.checks, configuredCheck{check: honeypotCheck(string(h.Field)), configuredReaction: newReaction(h.Reaction, mailSender)})
 	}
 	if o := cfg.Origin; o != nil && bool(o.Enabled) {
-		f.checks = append(f.checks, configuredCheck{originCheck(c), newReaction(o.Reaction, mailSender)})
+		f.checks = append(f.checks, configuredCheck{check: originCheck(c), configuredReaction: newReaction(o.Reaction, mailSender)})
 	}
 	if cfg.Content != nil {
-		f.checks = append(f.checks, configuredCheck{contentCheck(cfg), newReaction(cfg.Content.Reaction, mailSender)})
+		f.checks = append(f.checks, configuredCheck{check: contentCheck(cfg), configuredReaction: newReaction(cfg.Content.Reaction, mailSender)})
 	}
 	if a := cfg.Altcha; a != nil {
 		f.altcha = newAltcha(a, string(endpoint.Host), string(endpoint.Path))
-		f.checks = append(f.checks, configuredCheck{f.altcha.check, newReaction(a.Reaction, mailSender)})
+		f.checks = append(f.checks, configuredCheck{check: f.altcha.check, configuredReaction: newReaction(a.Reaction, mailSender)})
 	}
 	if l := cfg.IPLimit; l != nil {
-		f.checks = append(f.checks, configuredCheck{ipLimitCheck(l), newReaction(l.Reaction, mailSender)})
+		f.checks = append(f.checks, configuredCheck{check: ipLimitCheck(l), configuredReaction: newReaction(l.Reaction, mailSender)})
+	}
+	if cfg.Jev != nil {
+		f.checks = append(f.checks, configuredCheck{check: jevCheck(endpoint), configuredReaction: newReaction(cfg.Jev.Reaction, mailSender), external: true})
 	}
 	if l := cfg.TotalLimit; l != nil {
-		f.totalLimit = &configuredCheck{totalLimitCheck(l), newReaction(l.Reaction, mailSender)}
+		f.totalLimit = &configuredCheck{check: totalLimitCheck(l), configuredReaction: newReaction(l.Reaction, mailSender)}
 	}
 	return f
 }
@@ -92,6 +97,9 @@ func newSpamFilter(endpoint *config.EndpointConfig, c *cors.Cors, mailSender sen
 func (f *spamFilter) check(s submission) *spamVerdict {
 	var verdict *spamVerdict
 	for _, c := range f.checks {
+		if c.external && verdict != nil {
+			continue
+		}
 		reason := c.check(s)
 		if reason == "" {
 			continue

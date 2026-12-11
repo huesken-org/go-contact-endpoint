@@ -30,6 +30,7 @@ type SpamConfig struct {
 	Content    *ContentConfig  `yaml:"content"`
 	Altcha     *AltchaConfig   `yaml:"altcha"`
 	IPLimit    *LimitConfig    `yaml:"ip_limit"`
+	Jev        *JevConfig      `yaml:"jev"`
 	TotalLimit *LimitConfig    `yaml:"total_limit"`
 }
 
@@ -139,6 +140,55 @@ func (c *AltchaConfig) validate([]EnvVar) error {
 	return nil
 }
 
+// JevConfig treats submissions as spam if the AI model Jev (https://typesafe.ai) considers them spam.
+//
+// This sends the configured fields to an external service.
+type JevConfig struct {
+	SpamCheck `yaml:",inline"`
+	// Fields are the form fields sent to Jev. There is no default, because they may contain personal data.
+	Fields []EnvVar `yaml:"fields"`
+	APIKey EnvVar   `yaml:"api_key"`
+	// Threshold is the spam probability (0 to 1) from which on a submission is spam.
+	Threshold Float `yaml:"threshold"`
+	// Instructions is the yes/no question asked about the submission, where yes means spam.
+	Instructions EnvVar   `yaml:"instructions"`
+	Model        EnvVar   `yaml:"model"`
+	Timeout      Duration `yaml:"timeout"`
+	// URL is the server to use, the one of TypeSafe if empty. The path of the API can be omitted.
+	URL EnvVar `yaml:"url"`
+}
+
+const (
+	defaultJevThreshold    = 0.9
+	defaultJevInstructions = "Is this contact form submission spam, for example unsolicited advertising, a scam or phishing?"
+	// Not "jev-latest", because a different model may need a different threshold.
+	defaultJevModel   = "jev-1.14.0"
+	defaultJevTimeout = 5 * time.Second
+)
+
+func (c *JevConfig) validate([]EnvVar) error {
+	if len(c.Fields) == 0 {
+		return errors.New("fields must be set to the form fields that may be sent to Jev")
+	}
+	if c.URL == "" && c.APIKey == "" {
+		return errors.New("api_key is missing")
+	}
+	if c.URL != "" && !isHTTPURL(c.URL) {
+		return errors.New("url must be a valid http or https url")
+	}
+	c.Threshold = cmp.Or(c.Threshold, defaultJevThreshold)
+	if !(c.Threshold > 0 && c.Threshold <= 1) {
+		return errors.New("threshold must be between 0 and 1")
+	}
+	if c.Timeout < 0 {
+		return errors.New("timeout must be positive")
+	}
+	c.Timeout = cmp.Or(c.Timeout, Duration(defaultJevTimeout))
+	c.Instructions = cmp.Or(c.Instructions, defaultJevInstructions)
+	c.Model = cmp.Or(c.Model, defaultJevModel)
+	return nil
+}
+
 // LimitConfig treats submissions as spam if there are more than `Max` in the duration `Per`.
 type LimitConfig struct {
 	SpamCheck `yaml:",inline"`
@@ -170,6 +220,9 @@ func (s *SpamConfig) checks() map[string]spamCheck {
 	}
 	if s.IPLimit != nil {
 		checks["ip_limit"] = s.IPLimit
+	}
+	if s.Jev != nil {
+		checks["jev"] = s.Jev
 	}
 	if s.TotalLimit != nil {
 		checks["total_limit"] = s.TotalLimit

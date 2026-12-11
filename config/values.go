@@ -9,9 +9,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Int, Bool, Duration and IPRange are typed values that, like EnvVar, support the !env tag.
+// Int, Float, Bool, Duration and IPRange are typed values that, like EnvVar, support the !env tag.
 type (
 	Int      int
+	Float    float64
 	Bool     bool
 	Duration time.Duration
 	// IPRange is a CIDR range, written as such or as a single IP.
@@ -22,6 +23,14 @@ func (i *Int) UnmarshalYAML(node *yaml.Node) error {
 	return unmarshalParsed(node, func(s string) error {
 		v, err := strconv.Atoi(s)
 		*i = Int(v)
+		return err
+	})
+}
+
+func (f *Float) UnmarshalYAML(node *yaml.Node) error {
+	return unmarshalParsed(node, func(s string) error {
+		v, err := strconv.ParseFloat(s, 64)
+		*f = Float(v)
 		return err
 	})
 }
