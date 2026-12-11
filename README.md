@@ -53,7 +53,7 @@ The `-config` flag is optional and defaults to `config.yaml` in the current dire
 </form>
 ```
 
-All submitted form fields are included in the email body.
+All submitted form fields are included in the email body. Both `application/x-www-form-urlencoded` (the HTML default) and `multipart/form-data` (e.g. JavaScript's `FormData`) are supported, up to 10 MB per submission. Uploaded files are not forwarded, the email only mentions their names.
 
 ## CORS
 

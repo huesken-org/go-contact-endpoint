@@ -2,6 +2,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -13,6 +14,9 @@ import (
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
 	"github.com/rs/cors"
 )
+
+// maxBodyBytes limits the size of a submitted form, including uploaded files.
+const maxBodyBytes = 10 << 20
 
 // StartAndListenForever starts the HTTP server and listens forever (does not return unless a fatal error occurs).
 //
@@ -58,6 +62,7 @@ func httpHandler(config *config.Config, mailSender sendmail.MailSender, w http.R
 		// Is it one of our endpoints?
 		for _, endpoint := range config.Endpoints {
 			if hostMatches(string(endpoint.Host), r.Host) && r.URL.Path == string(endpoint.Path) {
+				r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 				err := sendMail(&endpoint, mailSender, r)
 				if err != nil {
 					log.Printf("failed to send contact message for host %q, path %q: %v", endpoint.Host, endpoint.Path, err)
@@ -89,11 +94,23 @@ func hostMatches(configured string, requestHost string) bool {
 	return err == nil && strings.EqualFold(configured, host)
 }
 
+// parseForm parses url-encoded as well as multipart forms into `r.Form`.
+func parseForm(r *http.Request) error {
+	// Needs its own call, ParseMultipartForm hides errors of url-encoded forms behind ErrNotMultipart.
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+	if err := r.ParseMultipartForm(maxBodyBytes); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		return err
+	}
+	return nil
+}
+
 // Does the actual formatting and sending of the mail.
 //
 // It uses the information from the `endpoint` config and sends the mail using `mailSender`.
 func sendMail(endpoint *config.EndpointConfig, mailSender sendmail.MailSender, r *http.Request) error {
-	err := r.ParseForm()
+	err := parseForm(r)
 	if err != nil {
 		return err
 	}
@@ -106,6 +123,15 @@ func sendMail(endpoint *config.EndpointConfig, mailSender sendmail.MailSender, r
 
 	for key, value := range r.Form {
 		msg = fmt.Sprintf("%s\n%s: %s\n", msg, key, value)
+	}
+
+	// Files are not forwarded, but the recipient should know that there were some.
+	if r.MultipartForm != nil {
+		for key, files := range r.MultipartForm.File {
+			for _, file := range files {
+				msg = fmt.Sprintf("%s\n%s: (file %q was uploaded, but is not included)\n", msg, key, file.Filename)
+			}
+		}
 	}
 
 	// send the mail

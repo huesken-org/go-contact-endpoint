@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -323,6 +324,64 @@ func TestEndpointsWithSamePathAreSelectedByHost(t *testing.T) {
 				assert.Equal(t, http.StatusSeeOther, w.Code)
 			}
 			assert.Equal(t, tt.location, w.Header().Get("Location"))
+			mockSender.AssertExpectations(t)
+		})
+	}
+}
+
+func TestPostMultipartForm(t *testing.T) {
+	tests := []struct {
+		name     string
+		fileSize int
+		truncate bool
+		location string
+	}{
+		{"complete", 10, false, "http://example.com/success"},
+		{"too large", maxBodyBytes, false, "http://example.com/error"},
+		{"truncated", 10, true, "http://example.com/error"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// setup
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			assert.NoError(t, form.WriteField("name", "John Doe"))
+			file, err := form.CreateFormFile("attachment", "cv.pdf")
+			assert.NoError(t, err)
+			_, err = file.Write(bytes.Repeat([]byte("x"), tt.fileSize))
+			assert.NoError(t, err)
+			assert.NoError(t, form.Close())
+			if tt.truncate {
+				body.Truncate(body.Len() - 20)
+			}
+
+			success := tt.location == "http://example.com/success"
+			mockSender := new(MockMailSender)
+			var capturedMsg string
+			if success {
+				mockSender.On("SendMail",
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+				).Run(func(args mock.Arguments) {
+					capturedMsg = args.String(7)
+				}).Return(nil)
+			}
+
+			req := httptest.NewRequest("POST", "/contact", &body)
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			w := httptest.NewRecorder()
+
+			// act
+			httpHandler(createTestConfig(), mockSender, w, req)
+
+			// test
+			assert.Equal(t, http.StatusSeeOther, w.Code)
+			assert.Equal(t, tt.location, w.Header().Get("Location"))
+			if success {
+				assert.Contains(t, capturedMsg, "John Doe")
+				assert.Contains(t, capturedMsg, "cv.pdf")
+			}
 			mockSender.AssertExpectations(t)
 		})
 	}
