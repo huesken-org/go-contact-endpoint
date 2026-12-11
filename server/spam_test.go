@@ -72,7 +72,7 @@ func TestSpamReactions(t *testing.T) {
 				assert.Empty(t, sender.mails)
 			} else if assert.Len(t, sender.mails, 1) {
 				assert.Equal(t, tt.mailTo, sender.mails[0].to)
-				assert.Equal(t, "[SPAM] New Contact Form Message", sender.mails[0].subject)
+				assert.Equal(t, "[SPAM] Contact Form", sender.mails[0].subject)
 			}
 		})
 	}
@@ -86,7 +86,7 @@ func TestEmptyHoneypotIsNotSpam(t *testing.T) {
 	post(h, "name=Jane&website=", goodOrigin, "192.0.2.1:1")
 
 	if assert.Len(t, sender.mails, 1) {
-		assert.Equal(t, mailSubject, sender.mails[0].subject)
+		assert.Equal(t, "Contact Form", sender.mails[0].subject)
 		assert.Contains(t, sender.mails[0].msg, "Jane")
 		assert.NotContains(t, sender.mails[0].msg, "website")
 	}

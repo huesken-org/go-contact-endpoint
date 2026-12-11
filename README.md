@@ -21,6 +21,7 @@ endpoints:
     path: "/contact"
     to_email: !env CONTACT_TO_EMAIL
     from_email: !env CONTACT_FROM_EMAIL
+    subject: "New message from my site" # optional
     smtp_host: !env SMTP_HOST
     smtp_port: !env SMTP_PORT
     smtp_user: !env SMTP_USER
@@ -53,7 +54,7 @@ The `-config` flag is optional and defaults to `config.yaml` in the current dire
 </form>
 ```
 
-All submitted form fields are included in the email body. Both `application/x-www-form-urlencoded` (the HTML default) and `multipart/form-data` (e.g. JavaScript's `FormData`) are supported, up to 10 MB per submission. Uploaded files are not forwarded, the email only mentions their names.
+All submitted form fields are included in the email body, sorted by name. Both `application/x-www-form-urlencoded` (the HTML default) and `multipart/form-data` (e.g. JavaScript's `FormData`) are supported, up to 10 MB per submission. Uploaded files are not forwarded, the email only mentions their names.
 
 ## Spam protection
 

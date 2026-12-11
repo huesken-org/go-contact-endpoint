@@ -59,7 +59,7 @@ func TestPostToValidEndpointSuccess(t *testing.T) {
 		"password",
 		"noreply@example.com",
 		"admin@example.com",
-		"New Contact Form Message",
+		"Contact Form",
 		mock.AnythingOfType("string"),
 	).Return(nil)
 
@@ -240,7 +240,7 @@ func TestFormatsMessageCorrectly(t *testing.T) {
 
 	// act
 	assert.NoError(t, parseForm(req))
-	err := sendMail(endpoint, mockSender, req, "admin@example.com", mailSubject)
+	err := sendMail(endpoint, mockSender, req, "admin@example.com", defaultSubject)
 
 	// test
 	assert.NoError(t, err)
@@ -375,5 +375,39 @@ func TestPostMultipartForm(t *testing.T) {
 			}
 			mockSender.AssertExpectations(t)
 		})
+	}
+}
+
+func TestMailSubject(t *testing.T) {
+	for configured, expected := range map[config.EnvVar]string{"Hello": "Hello", "": "New Contact Form Message"} {
+		cfg := createTestConfig()
+		cfg.Endpoints[0].Subject = configured
+		sender := &recordingSender{}
+
+		post(newHandler(cfg, sender), "name=Jane", "", "192.0.2.1:1")
+
+		if assert.Len(t, sender.mails, 1) {
+			assert.Equal(t, expected, sender.mails[0].subject)
+		}
+	}
+}
+
+func TestMailBody(t *testing.T) {
+	sender := &recordingSender{}
+
+	post(newHandler(createTestConfig(), sender), "topic=a&name=John+Doe&topic=b&message=line1%0Aline2", "", "192.0.2.1:1")
+
+	if assert.Len(t, sender.mails, 1) {
+		assert.Equal(t, `Hi,
+
+you got a new message! It was sent to the host "example.com" and path "/contact".
+
+message: line1
+line2
+
+name: John Doe
+
+topic: a, b
+`, sender.mails[0].msg)
 	}
 }

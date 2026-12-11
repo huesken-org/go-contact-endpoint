@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +20,8 @@ import (
 // maxBodyBytes limits the size of a submitted form, including uploaded files.
 const maxBodyBytes = 10 << 20
 
-const mailSubject = "New Contact Form Message"
+// defaultSubject is used for endpoints without a configured subject.
+const defaultSubject = "New Contact Form Message"
 
 // StartAndListenForever starts the HTTP server and listens forever (does not return unless a fatal error occurs).
 //
@@ -96,7 +99,10 @@ func (h *handler) submit(e *endpoint, r *http.Request) string {
 		return string(e.config.ErrorRedirect)
 	}
 
-	to, subject := string(e.config.ToEmail), mailSubject
+	to, subject := string(e.config.ToEmail), string(e.config.Subject)
+	if subject == "" {
+		subject = defaultSubject
+	}
 
 	ip := clientIP(r, h.trustedProxies)
 	if spam := e.spam.check(submission{r, ip}); spam != nil {
@@ -150,25 +156,24 @@ func parseForm(r *http.Request) error {
 // It uses the information from the `endpoint` config and sends the mail using `mailSender`.
 // The form of `r` must be parsed.
 func sendMail(endpoint *config.EndpointConfig, mailSender sendmail.MailSender, r *http.Request, to string, subject string) error {
-	msg := fmt.Sprintf(`Hi,
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "Hi,\n\nyou got a new message! It was sent to the host %q and path %q.\n", endpoint.Host, endpoint.Path)
 
-	you got a new message! It was send to the host "%s" and path "%s".
-
-	`, endpoint.Host, endpoint.Path)
-
-	for key, value := range r.Form {
+	// Maps have a random order, sort the fields so that all mails look the same.
+	for _, key := range slices.Sorted(maps.Keys(r.Form)) {
+		value := strings.Join(r.Form[key], ", ")
 		// the empty honeypot field is of no interest to the recipient
-		if spam := endpoint.Spam; spam != nil && spam.Honeypot != nil && key == string(spam.Honeypot.Field) && strings.Join(value, "") == "" {
+		if spam := endpoint.Spam; spam != nil && spam.Honeypot != nil && key == string(spam.Honeypot.Field) && value == "" {
 			continue
 		}
-		msg = fmt.Sprintf("%s\n%s: %s\n", msg, key, value)
+		fmt.Fprintf(&msg, "\n%s: %s\n", key, value)
 	}
 
 	// Files are not forwarded, but the recipient should know that there were some.
 	if r.MultipartForm != nil {
-		for key, files := range r.MultipartForm.File {
-			for _, file := range files {
-				msg = fmt.Sprintf("%s\n%s: (file %q was uploaded, but is not included)\n", msg, key, file.Filename)
+		for _, key := range slices.Sorted(maps.Keys(r.MultipartForm.File)) {
+			for _, file := range r.MultipartForm.File[key] {
+				fmt.Fprintf(&msg, "\n%s: (file %q was uploaded, but is not included)\n", key, file.Filename)
 			}
 		}
 	}
@@ -182,5 +187,5 @@ func sendMail(endpoint *config.EndpointConfig, mailSender sendmail.MailSender, r
 		string(endpoint.FromEmail),
 		to,
 		subject,
-		msg)
+		msg.String())
 }
