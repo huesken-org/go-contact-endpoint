@@ -101,6 +101,15 @@ go build -o go-contact-endpoint .
 
 The `-config` flag is optional and defaults to `config.yaml` in the current directory.
 
+Or with Docker, adding an `-e` option for every variable you use with `!env`:
+
+```sh
+docker run -d --name go-contact-endpoint --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
+  -v ./config.yaml:/etc/go-contact-endpoint/config.yaml:ro \
+  ghcr.io/huesken-org/go-contact-endpoint
+```
+
 On `SIGTERM` or `SIGINT` (Ctrl+C), the service finishes the submissions it is working on before it exits. A second signal stops it immediately. This can take as long as your longest timeout, so make sure it is not killed earlier: for example, `docker stop` only waits 10 seconds by default (change it with `--stop-timeout`). With systemd, set `KillMode=mixed` if you use scripts, otherwise systemd also stops a running script.
 
 ## HTML form example
