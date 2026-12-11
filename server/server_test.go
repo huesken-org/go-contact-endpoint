@@ -21,8 +21,8 @@ type MockMailSender struct {
 	mock.Mock
 }
 
-func (m *MockMailSender) SendMail(host string, port string, username string, password string, from string, to string, subject string, msg string) error {
-	args := m.Called(host, port, username, password, from, to, subject, msg)
+func (m *MockMailSender) SendMail(host string, port string, username string, password string, from string, to string, replyTo string, subject string, msg string) error {
+	args := m.Called(host, port, username, password, from, to, replyTo, subject, msg)
 	return args.Error(0)
 }
 
@@ -61,6 +61,7 @@ func TestPostToValidEndpointSuccess(t *testing.T) {
 		"password",
 		"noreply@example.com",
 		"admin@example.com",
+		"",
 		"Contact Form",
 		mock.AnythingOfType("string"),
 	).Return(nil)
@@ -92,6 +93,7 @@ func TestPostToValidEndpointMailError(t *testing.T) {
 	cfg := createTestConfig()
 	mockSender := new(MockMailSender)
 	mockSender.On("SendMail",
+		mock.Anything,
 		mock.Anything,
 		mock.Anything,
 		mock.Anything,
@@ -190,7 +192,7 @@ func TestMultipleEndpoints(t *testing.T) {
 	mockSender := new(MockMailSender)
 	mockSender.On("SendMail",
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
-		mock.Anything, "admin2@example.com", mock.Anything, mock.Anything,
+		mock.Anything, "admin2@example.com", mock.Anything, mock.Anything, mock.Anything,
 	).Return(nil)
 
 	form := url.Values{}
@@ -233,10 +235,11 @@ func TestFormatsMessageCorrectly(t *testing.T) {
 		"password",
 		"noreply@example.com",
 		"admin@example.com",
+		"",
 		"New Contact Form Message",
 		mock.AnythingOfType("string"),
 	).Run(func(args mock.Arguments) {
-		capturedMsg = args.Get(7).(string)
+		capturedMsg = args.Get(8).(string)
 	}).Return(nil)
 
 	form := url.Values{}
@@ -304,7 +307,7 @@ func TestEndpointsWithSamePathAreSelectedByHost(t *testing.T) {
 			if tt.to != "" {
 				mockSender.On("SendMail",
 					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
-					mock.Anything, tt.to, mock.Anything, mock.Anything,
+					mock.Anything, tt.to, mock.Anything, mock.Anything, mock.Anything,
 				).Return(nil)
 			}
 			req := httptest.NewRequest("POST", "/contact", strings.NewReader("name=Jane"))
@@ -360,9 +363,9 @@ func TestPostMultipartForm(t *testing.T) {
 			if success {
 				mockSender.On("SendMail",
 					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
-					mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 				).Run(func(args mock.Arguments) {
-					capturedMsg = args.String(7)
+					capturedMsg = args.String(8)
 				}).Return(nil)
 			}
 
@@ -416,5 +419,34 @@ name: John Doe
 
 topic: a, b
 `, sender.mails[0].msg)
+	}
+}
+
+func TestReplyTo(t *testing.T) {
+	tests := []struct{ name, field, value, want string }{
+		{"valid", "email", "jane@visitor.example", "<jane@visitor.example>"},
+		{"display name is dropped", "email", "Boss <jane@visitor.example>", "<jane@visitor.example>"},
+		{"not configured", "", "jane@visitor.example", ""},
+		{"field not submitted", "mail", "jane@visitor.example", ""},
+		{"empty", "email", "", ""},
+		{"typo", "email", "jane@", ""},
+		{"several addresses", "email", "a@visitor.example, b@visitor.example", ""},
+		{"header injection", "email", "jane@visitor.example\r\nBcc: x@evil.example", ""},
+		{"non-ascii", "email", "jürgen@visitor.example", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createTestConfig()
+			cfg.Endpoints[0].ReplyToField = config.EnvVar(tt.field)
+			sender := &recordingSender{}
+
+			location := post(newHandler(cfg, sender), url.Values{"email": {tt.value}}.Encode(), "", "192.0.2.1:1")
+
+			// the mail is always sent, even without a usable address
+			assert.Equal(t, success, location)
+			if assert.Len(t, sender.mails, 1) {
+				assert.Equal(t, tt.want, sender.mails[0].replyTo)
+			}
+		})
 	}
 }

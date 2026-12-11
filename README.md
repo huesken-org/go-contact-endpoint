@@ -22,6 +22,7 @@ endpoints:
     to_email: !env CONTACT_TO_EMAIL
     from_email: !env CONTACT_FROM_EMAIL
     subject: "New message from my site" # optional
+    reply_to_field: "email" # optional, see below
     smtp_host: !env SMTP_HOST
     smtp_port: !env SMTP_PORT
     smtp_user: !env SMTP_USER
@@ -30,13 +31,15 @@ endpoints:
     error_redirect: "https://your-static-site.com/error"
 ```
 
+Set `reply_to_field` to the name of the form field in which visitors enter their email address. Replying to the email then goes to the visitor instead of `from_email`. If the field does not contain a valid address, the email is sent without `Reply-To`.
+
 Multiple endpoints are supported, so one instance can serve several sites or forms. A request is matched by its `Host` header and path; leave out `host` to accept any host.
 
 If the service runs behind a reverse proxy, the proxy must pass on the original `Host` header (for nginx: `proxy_set_header Host $host;`). Otherwise requests will not match and return a 404.
 
 ## Actions
 
-By default, an endpoint sends an email. To do something else, replace the email settings (`to_email`, `from_email`, `subject` and `smtp_*`) of the endpoint with one of the following. The same actions can be used [for spam](#reactions).
+By default, an endpoint sends an email. To do something else, replace the email settings (`to_email`, `from_email`, `subject`, `reply_to_field` and `smtp_*`) of the endpoint with one of the following. The same actions can be used [for spam](#reactions).
 
 ### Run a script
 

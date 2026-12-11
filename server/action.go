@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/config"
 	"github.com/RudolfVonKrugstein/go-contact-endpoint/sendmail"
@@ -94,9 +96,32 @@ func emailAction(cfg *config.ActionConfig, mailSender sendmail.MailSender) actio
 			string(cfg.SMTPPassword),
 			string(cfg.FromEmail),
 			string(cfg.ToEmail),
+			replyTo(m, string(cfg.ReplyToField)),
 			subject,
 			mailBody(m))
 	}
+}
+
+// replyTo returns the mail address in the form field, or an empty string if it is not usable.
+//
+// The address is entered by the visitor. A typo in it must not prevent the mail from being sent.
+func replyTo(m *message, field string) string {
+	values := m.Fields[field]
+	if len(values) == 0 {
+		return ""
+	}
+	addr, err := mail.ParseAddress(values[0])
+	if err != nil {
+		return ""
+	}
+	// not all mail servers accept headers with non-ASCII characters
+	for _, c := range addr.Address {
+		if c > unicode.MaxASCII {
+			return ""
+		}
+	}
+	// drops the display name, String does the necessary quoting
+	return (&mail.Address{Address: addr.Address}).String()
 }
 
 func mailBody(m *message) string {

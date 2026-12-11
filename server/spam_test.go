@@ -12,13 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-type sentMail struct{ to, subject, msg string }
+type sentMail struct{ to, replyTo, subject, msg string }
 
 // recordingSender remembers all sent mails.
 type recordingSender struct{ mails []sentMail }
 
-func (s *recordingSender) SendMail(_, _, _, _, _ string, to string, subject string, msg string) error {
-	s.mails = append(s.mails, sentMail{to, subject, msg})
+func (s *recordingSender) SendMail(_, _, _, _, _ string, to string, replyTo string, subject string, msg string) error {
+	s.mails = append(s.mails, sentMail{to, replyTo, subject, msg})
 	return nil
 }
 

@@ -23,6 +23,7 @@ endpoints:
     to_email: "to@site.example"
     subject: "Hello"
     from_email: "from@site.example"
+    reply_to_field: "email"
     smtp_host: "smtp.example"
     smtp_port: 587
     smtp_user: "user"
@@ -46,6 +47,7 @@ endpoints:
 				ToEmail:      "to@site.example",
 				Subject:      "Hello",
 				FromEmail:    "from@site.example",
+				ReplyToField: "email",
 				SMTPHost:     "smtp.example",
 				SMTPPort:     "587",
 				SMTPUser:     "user",

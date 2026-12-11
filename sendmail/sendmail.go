@@ -15,12 +15,13 @@ import (
 )
 
 type MailSender interface {
-	SendMail(host string, port string, username string, pasword string, from string, to string, subject string, msg string) error
+	// SendMail sends a plain text mail. `replyTo` is optional.
+	SendMail(host string, port string, username string, pasword string, from string, to string, replyTo string, subject string, msg string) error
 }
 
 type RealMailSender struct{}
 
-func (s *RealMailSender) SendMail(host string, port string, username string, password string, from string, to string, subject string, msg string) error {
+func (s *RealMailSender) SendMail(host string, port string, username string, password string, from string, to string, replyTo string, subject string, msg string) error {
 	addr := host
 	if port != "" {
 		addr = fmt.Sprintf("%s:%s", host, port)
@@ -35,7 +36,15 @@ func (s *RealMailSender) SendMail(host string, port string, username string, pas
 		return fmt.Errorf("invalid to address %q: %w", to, err)
 	}
 
-	content, err := buildMessage(fromAddr, toAddr, subject, msg, time.Now())
+	var replyToAddr *mail.Address
+	if replyTo != "" {
+		replyToAddr, err = mail.ParseAddress(replyTo)
+		if err != nil {
+			return fmt.Errorf("invalid reply-to address: %w", err)
+		}
+	}
+
+	content, err := buildMessage(fromAddr, toAddr, replyToAddr, subject, msg, time.Now())
 	if err != nil {
 		return err
 	}
@@ -49,10 +58,14 @@ func (s *RealMailSender) SendMail(host string, port string, username string, pas
 }
 
 // buildMessage creates a complete plain text (UTF-8) mail, including its headers.
-func buildMessage(from *mail.Address, to *mail.Address, subject string, msg string, date time.Time) ([]byte, error) {
+// `replyTo` may be nil.
+func buildMessage(from *mail.Address, to *mail.Address, replyTo *mail.Address, subject string, msg string, date time.Time) ([]byte, error) {
 	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
 
 	var buf bytes.Buffer
+	if replyTo != nil {
+		fmt.Fprintf(&buf, "Reply-To: %s\r\n", replyTo)
+	}
 	for _, header := range [][2]string{
 		{"From", from.String()},
 		{"To", to.String()},

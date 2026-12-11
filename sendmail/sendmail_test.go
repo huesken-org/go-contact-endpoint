@@ -20,7 +20,7 @@ func TestBuildMessage(t *testing.T) {
 	date := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 
 	// act
-	content, err := buildMessage(from, to, "Grüße", "name: Jürgen\n", date)
+	content, err := buildMessage(from, to, &mail.Address{Address: "jane@visitor.example"}, "Grüße", "name: Jürgen\n", date)
 
 	// test
 	require.NoError(t, err)
@@ -29,6 +29,7 @@ func TestBuildMessage(t *testing.T) {
 
 	assert.Equal(t, `"Contact Form" <from@site.example>`, parsed.Header.Get("From"))
 	assert.Equal(t, "<to@site.example>", parsed.Header.Get("To"))
+	assert.Equal(t, "<jane@visitor.example>", parsed.Header.Get("Reply-To"))
 	assert.Regexp(t, `^<\w+@site\.example>$`, parsed.Header.Get("Message-ID"))
 	assert.Equal(t, "text/plain; charset=utf-8", parsed.Header.Get("Content-Type"))
 
@@ -48,9 +49,16 @@ func TestBuildMessage(t *testing.T) {
 func TestSendMailRejectsInvalidAddresses(t *testing.T) {
 	sender := &RealMailSender{}
 
-	err := sender.SendMail("localhost", "0", "", "", "not-an-address", "to@site.example", "s", "m")
+	err := sender.SendMail("localhost", "0", "", "", "not-an-address", "to@site.example", "", "s", "m")
 	assert.ErrorContains(t, err, "invalid from address")
 
-	err = sender.SendMail("localhost", "0", "", "", "from@site.example", "to@site.example\r\nBcc: x@evil.example", "s", "m")
+	err = sender.SendMail("localhost", "0", "", "", "from@site.example", "to@site.example\r\nBcc: x@evil.example", "", "s", "m")
 	assert.ErrorContains(t, err, "invalid to address")
+}
+
+func TestBuildMessageWithoutReplyTo(t *testing.T) {
+	addr := &mail.Address{Address: "a@site.example"}
+	content, err := buildMessage(addr, addr, nil, "s", "m", time.Now())
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "Reply-To")
 }

@@ -15,9 +15,11 @@ const defaultActionTimeout = 10 * time.Second
 // ActionConfig configures what to do with a message: send a mail, run a script or call a webhook.
 // It is used for the submissions of an endpoint as well as for spam.
 type ActionConfig struct {
-	ToEmail      EnvVar `yaml:"to_email"`
-	Subject      EnvVar `yaml:"subject"`
-	FromEmail    EnvVar `yaml:"from_email"`
+	ToEmail   EnvVar `yaml:"to_email"`
+	Subject   EnvVar `yaml:"subject"`
+	FromEmail EnvVar `yaml:"from_email"`
+	// ReplyToField is the form field with the address for the Reply-To header.
+	ReplyToField EnvVar `yaml:"reply_to_field"`
 	SMTPHost     EnvVar `yaml:"smtp_host"`
 	SMTPPort     EnvVar `yaml:"smtp_port"`
 	SMTPUser     EnvVar `yaml:"smtp_user"`
@@ -91,6 +93,7 @@ func (a *ActionConfig) inheritEmail(other *ActionConfig) {
 	a.ToEmail = cmp.Or(a.ToEmail, other.ToEmail)
 	a.Subject = cmp.Or(a.Subject, other.Subject)
 	a.FromEmail = cmp.Or(a.FromEmail, other.FromEmail)
+	a.ReplyToField = cmp.Or(a.ReplyToField, other.ReplyToField)
 	// do not send the credentials to a different server
 	if a.SMTPHost != "" && a.SMTPHost != other.SMTPHost {
 		return
